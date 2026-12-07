@@ -118,6 +118,7 @@ public:
         std::string ruleName;
         std::string networkType; // Tun, socks5, etc.
         uint64_t timeElapsedSinceConnectionEstablished; // in seconds
+        bool direct_connection;
 
         struct {
             std::string connectionID;

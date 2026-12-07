@@ -1207,18 +1207,22 @@ static const auto TIMEOUT_RESOLVED = ccdb::utils::getenv("CCDB_RESOLVED_TIMEOUT"
 void general_info_pulling::update_from_connections(const std::string& info)
 {
     try {
+#ifdef __YES_ENABLE_THE_CCDB_FUCK_AROUND_FEATURES__
         bool map_empty = false;
         {
             std::lock_guard map_lock(connection_map_mutex);
             map_empty = connection_map.empty();
         }
+#endif //__YES_ENABLE_THE_CCDB_FUCK_AROUND_FEATURES__
 
         json data;
         data = json::parse(info);
         total_downloaded_bytes = static_cast<uint64_t>(data["downloadTotal"]);
         total_uploaded_bytes = static_cast<uint64_t>(data["uploadTotal"]);
         tsl::hopscotch_map < std::string, connection_t > new_connection_map;
+#ifdef __YES_ENABLE_THE_CCDB_FUCK_AROUND_FEATURES__
         int skip_current_lookup = 0;
+#endif //__YES_ENABLE_THE_CCDB_FUCK_AROUND_FEATURES__
         for (const auto& connection : data["connections"])
         {
             const std::string id = connection["id"];
@@ -1295,6 +1299,7 @@ void general_info_pulling::update_from_connections(const std::string& info)
             std::vector < std::string > providerChains = { providerChains_vec.begin(), providerChains_vec.end() };
             std::vector < std::string > chains = connection["chains"];
             int off = 0;
+            const bool direct_connection = !chains.empty() && chains.front() == "DIRECT";
             if (providerChains.size() != chains.size()) throw std::runtime_error("Backend BUG");
             std::ranges::for_each(providerChains, [&](const std::string & c) { if (!c.empty()) chains[off] = chains[off] + "(" + c + ")"; ++off; });
             conn.chainName = parseChains(chains);
@@ -1326,6 +1331,7 @@ void general_info_pulling::update_from_connections(const std::string& info)
 
                 conn.uploadSpeed = uploaded_bytes_per_second;
                 conn.downloadSpeed = downloaded_bytes_per_second;
+                conn.direct_connection = direct_connection;
             }
 
             new_connection_map[id] = conn;

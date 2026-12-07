@@ -683,7 +683,7 @@ void ccdb::ccdb::get_connections(const std::vector<std::string>& command_vector)
 
             return ScopeType{connections_filtered.begin(), connections_filtered.end()};
         },
-        [this, &sort_by_local, &normal_banner, &event_banner
+        [this, &sort_by_local, &normal_banner, &event_banner, &connection_frame
 #ifndef __WINDOWS_MSVC_BUILD__
         , &subinfo_ball, &subinfo_worker
 #endif //__WINDOWS_MSVC_BUILD__
@@ -700,12 +700,35 @@ void ccdb::ccdb::get_connections(const std::vector<std::string>& command_vector)
                         ss << msg;
                     };
 
+                    uint64_t up_speed{}, down_speed{}, up_speed_direct{}, down_speed_direct {};
+
+                    for (const auto& conn : connection_frame | std::views::values)
+                    {
+                        if (!conn.connection_is_closed)
+                        {
+                            if (conn.connection_data.direct_connection)
+                            {
+                                up_speed_direct += conn.connection_data.uploadSpeed;
+                                down_speed_direct += conn.connection_data.downloadSpeed;
+                            }
+                            else
+                            {
+                                up_speed += conn.connection_data.uploadSpeed;
+                                down_speed += conn.connection_data.downloadSpeed;
+                            }
+                        }
+                    }
+
                     append_msg(sprint("Backend memory usage: ") + value_to_size(backend_instance.current_memory_in_use_by_mihomo.load(std::memory_order_relaxed)));
                     append_msg("   ");
                     append_msg(sprint("Frontend memory usage: ") + value_to_size(cur_mem_size()));
                     append_msg("   ");
-                    append_msg("Sort chain: " + sprint(sort_by_local));
+                    append_msg(sprint("Sort chain: ") + sprint(sort_by_local));
                     append_msg("   ");
+                    append_msg(sprint(" Proxied connection speed: Download ") + value_to_speed(down_speed)
+                        + sprint(", Upload ") + value_to_speed(up_speed) + "    "
+                        + sprint("Direct connection speed: Download ") + value_to_speed(down_speed_direct)
+                        + sprint(", Upload ") + value_to_speed(up_speed_direct));
 #ifndef __WINDOWS_MSVC_BUILD__
                     append_msg(update_subinfo(subinfo_ball, subinfo_worker));
 #endif //__WINDOWS_MSVC_BUILD__
