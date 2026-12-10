@@ -88,6 +88,7 @@ env PATH="$MUSL_SYSROOT"/bin/:"$PATH" cmake -B "$BUILD_DIR" -S "$script_dir" \
             -DTAR_CONFIGURE_ADDITIONAL_FLAGS="--host=$ARCH" \
             -DNCURSES_CONFIGURE_ADDITIONAL_FLAGS="--disable-stripping;--host=$ARCH" \
             -DICU_CONFIG_ADDITIONAL_FLAGS="--host=$ARCH-linux-musl --build=x86_64-pc-linux-gnu --with-cross-build=\"$(realpath "$BUILD_DIR")\"/icu-native" \
+            -DCCDB_ICU_NATIVE_TOOL_DIR="$(realpath "$BUILD_DIR")"/icu-native/bin \
             -DLIBPSL_CONFIGURE_ADDITIONAL_FLAGS="--host=$ARCH" \
             -DLIBUNWIND_CONFIGURE_ADDITIONAL_FLAGS="--host=$ARCH-linux-musl;--build=x86_64-pc-linux-gnu" \
             -DCMAKE_STRIP="$MUSL_SYSROOT/bin/$STRIP" \

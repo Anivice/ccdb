@@ -1,5 +1,5 @@
 #!/bin/sh
-# trim-icu-data.sh -- shrink ICU's common data archive to the subset CCDB uses.
+# trim-icu-data.sh -- remove the ICU data bundle that CCDB never reads.
 #
 # CCDB reaches ICU only through libpsl's psl_str_to_utf8lower().  That path
 # needs root case mapping and the default UTF-8 converter, both compiled into
@@ -9,12 +9,15 @@
 #
 # Usage:
 #   CC=<compiler> AR=<archiver> trim-icu-data.sh \
-#       <icu-tool-dir> <icu-build-srcdir> <vendored-root> <install-libdir> <work-dir>
+#       <icu-tool-dir> <icu-build-srcdir> <vendored-root> <install-libdir> <work-dir> \
+#       [<native-icu-tool-dir>]
 #
-# <icu-tool-dir> is normally <install>/sbin (icupkg, genccode).
-# <icu-build-srcdir> is the ICU copy under the build tree; the original
-# source/data/in/icudt*.dat is read from there.  <vendored-root> is used as a
-# fallback when the build tree has been cleaned.
+# <icu-tool-dir> is normally <install>/sbin (icupkg, genccode).  Cross builds
+# install tools built for the target, which cannot run on the build host; the
+# optional <native-icu-tool-dir> (the --with-cross-build ICU's bin dir) is
+# preferred when given.  <icu-build-srcdir> is the ICU copy under the build
+# tree; the original source/data/in/icudt*.dat is read from there.
+# <vendored-root> is used as a fallback when the build tree has been cleaned.
 set -eu
 
 tool_dir=${1:?}
@@ -22,24 +25,14 @@ build_src=${2:?}
 fallback_root=${3:?}
 lib_dir=${4:?}
 work_dir=${5:?}
+native_tool_dir=${6:-}
 
 # CC/AR may contain a launcher prefix such as "ccache /usr/bin/cc", so use
 # unquoted expansion on purpose.
 cc=${CC:-cc}
 ar=${AR:-ar}
 
-icupkg="$tool_dir/icupkg"
-genccode="$tool_dir/genccode"
-if [ ! -x "$icupkg" ] && [ -x "$tool_dir/../bin/icupkg" ]; then
-    icupkg="$tool_dir/../bin/icupkg"
-fi
-if [ ! -x "$genccode" ] && [ -x "$tool_dir/../bin/genccode" ]; then
-    genccode="$tool_dir/../bin/genccode"
-fi
-if [ ! -x "$icupkg" ] || [ ! -x "$genccode" ]; then
-    echo "trim-icu-data: icupkg/genccode not found under $tool_dir" >&2
-    exit 1
-fi
+mkdir -p "$work_dir"
 
 dat=$(find "$build_src/source/data/in" -maxdepth 1 -name 'icudt*.dat' 2>/dev/null | head -n 1)
 if [ -z "$dat" ]; then
@@ -50,11 +43,29 @@ if [ -z "$dat" ]; then
     exit 1
 fi
 
-mkdir -p "$work_dir"
-# Cross builds can install target-only ICU tools; leave the data untouched
-# rather than failing the build when they cannot run on this host.
-if ! "$icupkg" -l "$dat" > "$work_dir/items.lst" 2> "$work_dir/icupkg.err"; then
-    echo "trim-icu-data: cannot run $icupkg ($(cat "$work_dir/icupkg.err"));" \
+# Pick the first tool directory whose icupkg can actually run here.  Target
+# musl tools are commonly unloadable on a glibc build host, so the native
+# cross-build tools are tried first when configure.sh provided them.
+icupkg=
+genccode=
+try_tool_dir()
+{
+    [ -n "$1" ] || return 1
+    cand=$1
+    if [ ! -x "$cand/icupkg" ] && [ -x "$cand/../bin/icupkg" ]; then
+        cand="$1/../bin"
+    fi
+    [ -x "$cand/icupkg" ] && [ -x "$cand/genccode" ] || return 1
+    "$cand/icupkg" -l "$dat" > "$work_dir/items.lst" 2> "$work_dir/icupkg.err" || return 1
+    icupkg="$cand/icupkg"
+    genccode="$cand/genccode"
+    return 0
+}
+
+if try_tool_dir "$native_tool_dir" || try_tool_dir "$tool_dir"; then
+    :
+else
+    echo "trim-icu-data: no runnable icupkg/genccode (tried '${native_tool_dir:-none}' and '$tool_dir');" \
          "leaving the full ICU data in place" >&2
     exit 0
 fi

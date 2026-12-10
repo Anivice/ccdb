@@ -180,6 +180,12 @@ add_cmake_external_project_from_vendored_source_tarball(ICU
 option(CCDB_TRIM_ICU_DATA "Trim ICU data to the subset CCDB uses (saves about 31 MB)" ON)
 if (CCDB_TRIM_ICU_DATA)
     set(CCDB_ICU_INSTALL_DIR "${INSTALL_DIR}")
+    # Cross builds install ICU tools for the target; configure.sh also builds a
+    # native ICU whose tools can run on the build host.
+    set(CCDB_ICU_TRIM_NATIVE_TOOL_DIR "")
+    if (DEFINED CCDB_ICU_NATIVE_TOOL_DIR AND NOT "${CCDB_ICU_NATIVE_TOOL_DIR}" STREQUAL "")
+        set(CCDB_ICU_TRIM_NATIVE_TOOL_DIR "${CCDB_ICU_NATIVE_TOOL_DIR}")
+    endif ()
     ExternalProject_Add_Step(ICU trim_data
         COMMAND ${CMAKE_COMMAND} -E env
                 "CC=${MAKE_CC_EXEC}" "AR=${CMAKE_AR}"
@@ -189,6 +195,7 @@ if (CCDB_TRIM_ICU_DATA)
                 "${CMAKE_SOURCE_DIR}/ExternalLibraries"
                 "${CCDB_ICU_INSTALL_DIR}/lib"
                 "${CMAKE_BINARY_DIR}/icu-data-trim"
+                "${CCDB_ICU_TRIM_NATIVE_TOOL_DIR}"
         DEPENDEES install
         COMMENT "Trimming ICU data to the subset CCDB uses"
     )
