@@ -67,8 +67,9 @@ void ccdb::ccdb::nload(
     // a bar uses the block matching the remaining fraction (1/8 .. 8/8), which
     // shows the percentage far more precisely than the old '.', '|', '#' bands.
     // Direct traffic is drawn with dotted (Braille) blocks so both streams stay
-    // distinguishable when they are stacked inside the same bar. Braille only
-    // has four vertical steps, so direct cells round to the nearest quarter.
+    // distinguishable when they are stacked inside the same bar: proxied traffic
+    // fills the bottom of the bar, direct traffic sits on top of it. Braille
+    // only has four vertical steps, so direct cells round to the nearest quarter.
     constexpr std::array<const char *, 8> proxied_blocks = {
         "\u2581", "\u2582", "\u2583", "\u2584", "\u2585", "\u2586", "\u2587", "\u2588"
     };
@@ -287,24 +288,25 @@ void ccdb::ccdb::nload(
                 const auto & column = metric_list[index];
                 const auto cell_bottom = static_cast<float>(current_height_on_screen - 1);
                 const auto filled = std::clamp(column.height - cell_bottom, 0.0f, 1.0f);
-                const auto direct_height = column.height * column.direct_ratio;
+                const auto proxied_height = column.height * (1.0f - column.direct_ratio);
                 if (filled <= 0.0f)
                 {
                     frame << " ";
                 }
                 else if (filled >= 1.0f)
                 {
-                    // Complete cell: snap the direct/proxied boundary to the nearest
+                    // Complete cell: proxied traffic fills the bottom of the bar and
+                    // direct traffic sits on top. Snap the boundary to the nearest
                     // row so the two streams read as a stacked bar.
-                    const auto direct_part = std::clamp(direct_height - cell_bottom, 0.0f, 1.0f);
-                    frame << (direct_part >= 0.5f ? direct_blocks.back() : proxied_blocks.back());
+                    const auto proxied_part = std::clamp(proxied_height - cell_bottom, 0.0f, 1.0f);
+                    frame << (proxied_part >= 0.5f ? proxied_blocks.back() : direct_blocks.back());
                 }
                 else
                 {
                     // Top cell of the bar: the glyph reports how much of the cell is
                     // filled, in eighths (solid) or quarters (dotted).
-                    const auto direct_part = std::clamp(direct_height - cell_bottom, 0.0f, filled);
-                    if (direct_part * 2.0f >= filled)
+                    const auto proxied_part = std::clamp(proxied_height - cell_bottom, 0.0f, filled);
+                    if (filled - proxied_part > proxied_part)
                     {
                         const auto quarter = static_cast<std::size_t>(std::clamp(
                             static_cast<int>(std::ceil(filled * 4.0f)), 1, 4));
