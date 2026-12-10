@@ -171,6 +171,28 @@ add_cmake_external_project_from_vendored_source_tarball(ICU
         INSTALL_COMMAND     /bin/sh -c "cd <SOURCE_DIR> && ${MAKE_EXECUTABLE} install ${ICU_MAKE_INSTALL_ADDITIONAL_FLAGS}"
         INSTALL_BYPRODUCTS  <INSTALL_DIR>/lib/libicudata.a <INSTALL_DIR>/lib/libicui18n.a <INSTALL_DIR>/lib/libicutest.a <INSTALL_DIR>/lib/libicutu.a <INSTALL_DIR>/lib/libicuuc.a
 )
+# ICU ships a ~33 MB common-data bundle covering every locale, collation rule,
+# transliteration, break dictionary, time zone and legacy converter.  CCDB only
+# reaches ICU through libpsl's psl_str_to_utf8lower() and reads none of that
+# data (case mapping and the default converters are code in libicuuc, the
+# public-suffix list is in libpsl), so after ICU installs drop the whole bundle
+# and rebuild libicudata.a from an empty archive.
+option(CCDB_TRIM_ICU_DATA "Trim ICU data to the subset CCDB uses (saves about 31 MB)" ON)
+if (CCDB_TRIM_ICU_DATA)
+    set(CCDB_ICU_INSTALL_DIR "${INSTALL_DIR}")
+    ExternalProject_Add_Step(ICU trim_data
+        COMMAND ${CMAKE_COMMAND} -E env
+                "CC=${MAKE_CC_EXEC}" "AR=${CMAKE_AR}"
+                /bin/sh "${CMAKE_SOURCE_DIR}/script/trim-icu-data.sh"
+                "${CCDB_ICU_INSTALL_DIR}/sbin"
+                "${CMAKE_BINARY_DIR}/ExternalLibraries/icu4c"
+                "${CMAKE_SOURCE_DIR}/ExternalLibraries"
+                "${CCDB_ICU_INSTALL_DIR}/lib"
+                "${CMAKE_BINARY_DIR}/icu-data-trim"
+        DEPENDEES install
+        COMMENT "Trimming ICU data to the subset CCDB uses"
+    )
+endif ()
 
 # libpsl
 

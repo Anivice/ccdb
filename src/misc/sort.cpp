@@ -7,6 +7,7 @@
 #include <tuple>
 #include <utility>
 #include <vector>
+#include "utf8.h"
 #ifndef __WINDOWS_MSVC_BUILD__
 #include "libpsl.h"
 #endif //__WINDOWS_MSVC_BUILD__
@@ -147,13 +148,14 @@ static bool is_valid_dns_label(std::string_view label,
         return false;
     }
 
-    auto ok = [allow_underscore](char c) {
-        return is_ascii_alpha(c) || is_ascii_digit(c) ||
-               c == '-' || (allow_underscore && c == '_');
+    auto ok = [allow_underscore](unsigned char c) {
+        return is_ascii_alpha(static_cast<char>(c)) ||
+               is_ascii_digit(static_cast<char>(c)) ||
+               c == '-' || (allow_underscore && c == '_') || c >= 0x80;
     };
 
-    if (!ok(static_cast<char>(label.front())) ||
-        !ok(static_cast<char>(label.back()))) {
+    if (!ok(static_cast<unsigned char>(label.front())) ||
+        !ok(static_cast<unsigned char>(label.back()))) {
         return false;
     }
 
@@ -161,10 +163,19 @@ static bool is_valid_dns_label(std::string_view label,
         return false;
     }
 
-    for (char c : label) {
-        if (!ok(c)) {
+    bool has_non_ascii = false;
+    for (const char c : label) {
+        const auto byte = static_cast<unsigned char>(c);
+        if (!ok(byte)) {
             return false;
         }
+        has_non_ascii = has_non_ascii || byte >= 0x80;
+    }
+
+    // Internationalized labels are allowed, but only when they are well formed
+    // UTF-8; otherwise fall back to the non-domain sort path.
+    if (has_non_ascii && !utf8::is_valid(label.begin(), label.end())) {
+        return false;
     }
 
     return true;
@@ -323,6 +334,13 @@ static std::optional<ParsedHostPort> extract_host_port(std::string_view input)
     }
 
     host = ascii_lower(host);
+#ifndef __WINDOWS_MSVC_BUILD__
+    // ascii_lower leaves non-ASCII case alone; normalize it the same way the
+    // registrable-domain lookup does so prefixes and hosts compare consistently.
+    if (const auto normalized_host = normalize_host_with_libpsl(host); normalized_host) {
+        host = *normalized_host;
+    }
+#endif //__WINDOWS_MSVC_BUILD__
 
     if (!validate_host_for_this_sorter(host)) {
         return std::nullopt;
