@@ -299,7 +299,7 @@ static std::string slide_window(
     const std::string reset = ccdb::color::no_color();
     std::string result;
 
-    const auto append_char = [&](char32_t ch) {
+    const auto append_char = [&](const char32_t ch) {
         result += utf8::utf32to8(std::u32string(1, ch));
     };
 
@@ -562,12 +562,12 @@ std::string ccdb::ccdb::color_json(const std::string & json)
         std::string result;
         result.reserve(format.size());
 
-        const auto is_space = [](char c) {
+        const auto is_space = [](const char c) {
             return c == ' ' || c == '\t' || c == '\n' || c == '\r';
         };
 
         const auto append_colored =
-            [&](std::size_t start, std::size_t end, const char * color) {
+            [&](const std::size_t start, const std::size_t end, const char * color) {
                 result += color;
                 result.append(format, start, end - start);
                 result += reset;

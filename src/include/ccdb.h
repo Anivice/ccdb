@@ -345,6 +345,8 @@ namespace ccdb
         /// @param total_download atomic uint64_t of total downloaded bytes
         /// @param upload_speed atomic uint64_t of current upload speed
         /// @param download_speed atomic uint64_t of current download speed
+        /// @param direct_upload_ratio fraction (0..1) of upload speed carried by DIRECT connections
+        /// @param direct_download_ratio fraction (0..1) of download speed carried by DIRECT connections
         /// @param running atomic bool for thread running flag
         /// @param top_3_connections_using_most_speed // top 3 connections using most bandwidth
         /// @param top_3_connections_using_most_speed_mtx // mutex for top 3 connections using most bandwidth
@@ -352,6 +354,7 @@ namespace ccdb
         void nload(
             const std::atomic < uint64_t > * total_upload, const std::atomic < uint64_t > * total_download,
             const std::atomic < uint64_t > * upload_speed, const std::atomic < uint64_t > * download_speed,
+            const std::atomic < double > * direct_upload_ratio, const std::atomic < double > * direct_download_ratio,
             std::atomic_bool * running,
             std::vector < std::string > & top_3_connections_using_most_speed,
             std::mutex * top_3_connections_using_most_speed_mtx);

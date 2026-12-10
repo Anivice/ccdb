@@ -18,6 +18,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
 
+#include <array>
 #include <chrono>
 #include <cstddef>
 #include <thread>
@@ -38,6 +39,7 @@ using namespace ccdb::utils;
 void ccdb::ccdb::nload(
     const std::atomic<uint64_t> *total_upload, const std::atomic<uint64_t> *total_download,
     const std::atomic<uint64_t> *upload_speed, const std::atomic<uint64_t> *download_speed,
+    const std::atomic<double> *direct_upload_ratio, const std::atomic<double> *direct_download_ratio,
     std::atomic_bool *running,
     std::vector<std::string> &top_3_connections_using_most_speed,
     std::mutex *top_3_connections_using_most_speed_mtx)
@@ -59,30 +61,49 @@ void ccdb::ccdb::nload(
         window_space = (row - reserved_lines) / 2;
     };
 
-    constexpr char l_1_to_40 = '.';
-    constexpr char l_41_to_80 = '|';
-    constexpr char l_81_to_100 = '#';
+    // Graph glyphs.
+    //
+    // Proxied traffic is drawn with solid eighth-height blocks: the top cell of
+    // a bar uses the block matching the remaining fraction (1/8 .. 8/8), which
+    // shows the percentage far more precisely than the old '.', '|', '#' bands.
+    // Direct traffic is drawn with dotted (Braille) blocks so both streams stay
+    // distinguishable when they are stacked inside the same bar. Braille only
+    // has four vertical steps, so direct cells round to the nearest quarter.
+    constexpr std::array<const char *, 8> proxied_blocks = {
+        "\u2581", "\u2582", "\u2583", "\u2584", "\u2585", "\u2586", "\u2587", "\u2588"
+    };
+    constexpr std::array<const char *, 4> direct_blocks = {
+        "\u28C0", "\u28E4", "\u28F6", "\u28FF"
+    };
 
     tsl::hopscotch_map < uint64_t /* span */, std::vector < std::string > > color_cache;
     tsl::hopscotch_map < uint64_t /* span */, uint64_t > color_scheme_rainbow_flow;
     std::chrono::time_point<std::chrono::steady_clock> last_refresh_time;
 
-    auto generate_from_metric = [](const std::vector<float> & list, const int height)->std::vector<std::pair<int, int>>
+    struct column_metric_t
     {
-        std::vector<std::pair<int, int>> meter_list;
+        float height;       // bar height in terminal rows
+        float direct_ratio; // share of the bar carried by DIRECT connections
+    };
+
+    auto generate_from_metric = [](const std::vector<float> & list,
+        const std::vector<float> & direct_ratio_list, const int height)->std::vector<column_metric_t>
+    {
+        std::vector<column_metric_t> meter_list;
         meter_list.reserve(list.size());
         const auto height_f = static_cast<float>(height);
-        for (const float f : list)
+        for (std::size_t i = 0; i < list.size(); ++i)
         {
-            const float meter = f * height_f;
-            const int full_blocks = static_cast<int>(meter);
-            const int partial_block_percentage = static_cast<int>((meter - static_cast<float>(full_blocks)) * 100);
-            meter_list.emplace_back(full_blocks, partial_block_percentage);
+            const float direct_ratio = i < direct_ratio_list.size() ? direct_ratio_list[i] : 0.0f;
+            meter_list.push_back({
+                .height = list[i] * height_f,
+                .direct_ratio = std::clamp(direct_ratio, 0.0f, 1.0f),
+            });
         }
         return meter_list;
     };
 
-    auto auto_clear = [](std::vector<uint64_t> & list, const std::size_t size)
+    auto auto_clear = [](auto & list, const std::size_t size)
     {
         if (list.size() <= size) return;
         list.erase(list.begin(), list.begin() + static_cast<std::ptrdiff_t>(list.size() - size));
@@ -116,7 +137,7 @@ void ccdb::ccdb::nload(
         const std::atomic<uint64_t> * total,
         const std::vector<uint64_t> & list,
         uint64_t & max_speed_out_of_loop, uint64_t & min_speed_out_of_loop,
-        const decltype(generate_from_metric({}, 0)) & metric_list,
+        const decltype(generate_from_metric({}, {}, 0)) & metric_list,
         const std::chrono::time_point<std::chrono::steady_clock> start_time_point,
         const uint64_t total_bytes_since_started,
         const int windows_space_local,
@@ -251,9 +272,9 @@ void ccdb::ccdb::nload(
                     } else {
                         sim::Num span_ratio_ref;
                         if (*context != 0 && index + *context > span) {
-                            span_ratio_ref = (index + *context - span) / static_cast<sim::Num>(span);
+                            span_ratio_ref = static_cast<sim::Num>(index + *context - span) / static_cast<sim::Num>(span);
                         } else {
-                            span_ratio_ref = (index + *context) / static_cast<sim::Num>(span);
+                            span_ratio_ref = static_cast<sim::Num>(index + *context) / static_cast<sim::Num>(span);
                         }
                         const auto [red, green, blue] =
                             sim::simulation_rainbow(sim::Span * span_ratio_ref + sim::Begin);
@@ -263,26 +284,38 @@ void ccdb::ccdb::nload(
                         frame << color_line;
                     }
                 }
-                const auto [full_blocks, partial_block_percentage] = metric_list[index];
-                const auto actual_content_height = full_blocks + (partial_block_percentage > 0 ? 1 : 0);
-                if (actual_content_height == current_height_on_screen) // see partial
+                const auto & column = metric_list[index];
+                const auto cell_bottom = static_cast<float>(current_height_on_screen - 1);
+                const auto filled = std::clamp(column.height - cell_bottom, 0.0f, 1.0f);
+                const auto direct_height = column.height * column.direct_ratio;
+                if (filled <= 0.0f)
                 {
-                    if (1 <= partial_block_percentage && partial_block_percentage <= 40) {
-                        frame << l_1_to_40;
-                    } else if (41 <= partial_block_percentage && partial_block_percentage <= 80) {
-                        frame << l_41_to_80;
-                    } else if ((81 <= partial_block_percentage && partial_block_percentage <= 100) ||
-                        (partial_block_percentage == 0 && full_blocks == windows_space_local))
-                    {
-                        frame << l_81_to_100;
-                    } else {
-                        frame << " ";
-                    }
-                }
-                else if (current_height_on_screen < actual_content_height) {
-                    frame << "#";
-                } else {
                     frame << " ";
+                }
+                else if (filled >= 1.0f)
+                {
+                    // Complete cell: snap the direct/proxied boundary to the nearest
+                    // row so the two streams read as a stacked bar.
+                    const auto direct_part = std::clamp(direct_height - cell_bottom, 0.0f, 1.0f);
+                    frame << (direct_part >= 0.5f ? direct_blocks.back() : proxied_blocks.back());
+                }
+                else
+                {
+                    // Top cell of the bar: the glyph reports how much of the cell is
+                    // filled, in eighths (solid) or quarters (dotted).
+                    const auto direct_part = std::clamp(direct_height - cell_bottom, 0.0f, filled);
+                    if (direct_part * 2.0f >= filled)
+                    {
+                        const auto quarter = static_cast<std::size_t>(std::clamp(
+                            static_cast<int>(std::ceil(filled * 4.0f)), 1, 4));
+                        frame << direct_blocks[quarter - 1];
+                    }
+                    else
+                    {
+                        const auto eighth = static_cast<std::size_t>(std::clamp(
+                            static_cast<int>(std::ceil(filled * 8.0f)), 1, 8));
+                        frame << proxied_blocks[eighth - 1];
+                    }
                 }
 
                 frame << std::flush;
@@ -318,6 +351,7 @@ void ccdb::ccdb::nload(
     struct {
         std::vector < uint64_t > up_speed_list, down_speed_list;
         std::vector < float > up_list, down_list;
+        std::vector < float > up_ratio_list, down_ratio_list;
         uint64_t max_up_speed = 0, min_up_speed = UINT64_MAX, max_down_speed = 0, min_down_speed = UINT64_MAX;
     } frame;
 
@@ -351,6 +385,8 @@ void ccdb::ccdb::nload(
             down_speed_list,
             up_list,
             down_list,
+            up_ratio_list,
+            down_ratio_list,
             max_up_speed,
             min_up_speed,
             max_down_speed,
@@ -363,11 +399,17 @@ void ccdb::ccdb::nload(
 
             up_speed_list.push_back(*upload_speed);
             down_speed_list.push_back(*download_speed);
+            up_ratio_list.push_back(static_cast<float>(std::clamp(
+                direct_upload_ratio->load(std::memory_order_relaxed), 0.0, 1.0)));
+            down_ratio_list.push_back(static_cast<float>(std::clamp(
+                direct_download_ratio->load(std::memory_order_relaxed), 0.0, 1.0)));
 
             const int history_width = col.load() - info_space_size.load();
             const auto history_limit = static_cast<std::size_t>(std::max(history_width, 0));
             auto_clear(up_speed_list, history_limit);
             auto_clear(down_speed_list, history_limit);
+            auto_clear(up_ratio_list, history_limit);
+            auto_clear(down_ratio_list, history_limit);
 
             const auto max_up_num = static_cast<float>(max_in_vec(up_speed_list));
             up_list.reserve(up_speed_list.size());
@@ -385,6 +427,8 @@ void ccdb::ccdb::nload(
                 frame.down_speed_list = frame_self.down_speed_list;
                 frame.up_list = frame_self.up_list;
                 frame.down_list = frame_self.down_list;
+                frame.up_ratio_list = frame_self.up_ratio_list;
+                frame.down_ratio_list = frame_self.down_ratio_list;
             }
 
             std::this_thread::sleep_for(std::chrono::milliseconds(screen_refresh_interval_in_ms));
@@ -414,7 +458,7 @@ void ccdb::ccdb::nload(
         if (window_space > reserved_lines && col > info_space_size)
         {
             std::vector < uint64_t > up_speed_list, down_speed_list;
-            std::vector<float> up_list, down_list;
+            std::vector<float> up_list, down_list, up_ratio_list, down_ratio_list;
             uint64_t max_up_speed, min_up_speed, max_down_speed, min_down_speed;
 
             {
@@ -427,6 +471,8 @@ void ccdb::ccdb::nload(
                 down_speed_list = frame.down_speed_list;
                 up_list = frame.up_list;
                 down_list = frame.down_list;
+                up_ratio_list = frame.up_ratio_list;
+                down_ratio_list = frame.down_ratio_list;
             }
 
             std::string title = sprint("C++ Clash Dashboard:");
@@ -436,7 +482,7 @@ void ccdb::ccdb::nload(
             screen_str_frame << sprint("Incoming:") << std::endl;
             {
                 screen_str_frame << color::color(0,5,1);
-                const auto metric_list = generate_from_metric(down_list, window_space);
+                const auto metric_list = generate_from_metric(down_list, down_ratio_list, window_space);
                 const auto total_download_since_start = *total_download - download_total_bytes_when_started;
                 print_win(download_speed,
                           total_download,
@@ -457,7 +503,7 @@ void ccdb::ccdb::nload(
             {
                 screen_str_frame << color::color(5,1,0);
                 const auto height = window_space - (free_space == 0 ? 1 : 0);
-                const auto metric_list = generate_from_metric(up_list, height);
+                const auto metric_list = generate_from_metric(up_list, up_ratio_list, height);
                 const auto total_upload_since_start = *total_upload - upload_total_bytes_when_started;
                 print_win(upload_speed,
                           total_upload,
@@ -589,7 +635,8 @@ void ccdb::ccdb::nload(
 #else
             const std::string subinfo;
 #endif //__WINDOWS_MSVC_BUILD__
-            const auto msg = sprint("* P: On this page, O: Overall", ", ", "-: Direct, x: Proxied", ", ",
+            const auto msg = sprint("* P: On this page, O: Overall", ", ", "-: Direct, x: Proxied",
+                ", Graph: ", direct_blocks.back(), " Direct / ", proxied_blocks.back(), " Proxied", ", ",
                 "Backend memory usage: ", value_to_size(backend_instance.current_memory_in_use_by_mihomo.load(std::memory_order_relaxed)), ", "
                 "Frontend memory usage: ", value_to_size(cur_mem_size()),
                 subinfo.empty() ? "" : ", " + subinfo);
@@ -747,6 +794,8 @@ void ccdb::ccdb::nload(
 void ccdb::ccdb::nload(const std::vector<std::string> & vec)
 {
     std::atomic<uint64_t> total_up = 0, total_down = 0, up_speed = 0, down_speed = 0;
+    // Share of the current speed carried by DIRECT connections, 0.0 .. 1.0.
+    std::atomic<double> direct_up_ratio = 0.0, direct_down_ratio = 0.0;
     std::atomic_bool running = true;
     std::mutex lock;
     std::vector<std::string> top_3_conn;
@@ -758,6 +807,8 @@ void ccdb::ccdb::nload(const std::vector<std::string> & vec)
             &total_down,
             &up_speed,
             &down_speed,
+            &direct_up_ratio,
+            &direct_down_ratio,
             &running,
             std::ref(top_3_conn),
             &lock);
@@ -789,6 +840,30 @@ void ccdb::ccdb::nload(const std::vector<std::string> & vec)
         if (!switch_to_log_cater)
         {
             auto conn = backend_instance.get_active_connections();
+
+            // Direct/proxied split is based on every connection, not only the ones
+            // currently shown, so the graph keeps reflecting the real traffic mix.
+            uint64_t upload_total = 0, download_total = 0;
+            uint64_t direct_upload_total = 0, direct_download_total = 0;
+            for (const auto & connection : conn)
+            {
+                upload_total += connection.uploadSpeed;
+                download_total += connection.downloadSpeed;
+                if (connection.direct_connection)
+                {
+                    direct_upload_total += connection.uploadSpeed;
+                    direct_download_total += connection.downloadSpeed;
+                }
+            }
+            if (upload_total != 0) {
+                direct_up_ratio.store(static_cast<double>(direct_upload_total) /
+                    static_cast<double>(upload_total), std::memory_order_relaxed);
+            }
+            if (download_total != 0) {
+                direct_down_ratio.store(static_cast<double>(direct_download_total) /
+                    static_cast<double>(download_total), std::memory_order_relaxed);
+            }
+
             std::erase_if(conn, [&](const general_info_pulling::connection_t & conn_)->bool {
                 return !is_connection_valid(conn_);
             });
@@ -816,7 +891,7 @@ void ccdb::ccdb::nload(const std::vector<std::string> & vec)
 
                 c.host = c.processName.empty() ? c.host : (c.host + " (" + c.processName + ")");
                 c.host = c.networkType.empty() ? c.host : (c.host + " <" + c.networkType + ">");
-                c.host = c.host + " " + (c.chainName.find("DIRECT") != std::string::npos ? "- " : "x ");
+                c.host = c.host + " " + (c.direct_connection ? "- " : "x ");
                 const int host_width = UnicodeDisplayWidth::get_width(c.host);
                 max_host_len = std::max(max_host_len, host_width);
 
