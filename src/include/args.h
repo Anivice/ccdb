@@ -23,7 +23,9 @@
 
 #include <algorithm>
 #include <stdexcept>
+#include <span>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 #include "print.h"
@@ -46,25 +48,22 @@ namespace ccdb::utils
 {
     struct PreDefinedArgumentType_Single {
         signed char short_name; // single char, set to -1 to indicate no short name
-        std::string long_name;  // full name, set to "" to indicate no long name
+        std::string_view long_name;  // full name, set to "" to indicate no long name
         bool argument_required; // require an argument?
-        std::string description; // description for this argument
+        const char* description; // untranslated help text
     };
 
     /// predefined argument
     class PreDefinedArgumentType {
     private:
-        std::vector < PreDefinedArgumentType_Single > arguments_;
+        std::span<const PreDefinedArgumentType_Single> arguments_;
 
     public:
-        explicit PreDefinedArgumentType(decltype(arguments_)  arguments) : arguments_(std::move(arguments)) { }
+        constexpr explicit PreDefinedArgumentType(std::span<const PreDefinedArgumentType_Single> arguments)
+            : arguments_(arguments) { }
 
-        using PreDefinedArgument = decltype(arguments_);
-
-        [[nodiscard]] decltype(arguments_)::const_iterator begin() const { return arguments_.begin(); }
-        [[nodiscard]] decltype(arguments_)::const_iterator end() const { return arguments_.end(); }
-        decltype(arguments_)::iterator begin() { return arguments_.begin(); }
-        decltype(arguments_)::iterator end() { return arguments_.end(); }
+        [[nodiscard]] auto begin() const { return arguments_.begin(); }
+        [[nodiscard]] auto end() const { return arguments_.end(); }
 
         /// print help message from pre-defined arguments
         [[nodiscard]] std::string print_help() const;

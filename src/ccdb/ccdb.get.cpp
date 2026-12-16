@@ -130,7 +130,7 @@ std::vector<std::string> ccdb::ccdb::get_vendpoints(const std::string & group)
 void ccdb::ccdb::get_latency(const std::vector<std::string>& command_vector)
 {
     utils::print<is_error>("Testing latency with the url ", latency_url,  " ...\n");
-    backend_instance.update_proxy_list(); // update the proxy first
+    refresh_proxies();
     std::vector < std::pair<std::string, int >> list_unordered;
 
 #ifndef __WINDOWS_MSVC_BUILD__
@@ -227,18 +227,14 @@ void ccdb::ccdb::get_latency(const std::vector<std::string>& command_vector)
         table_line.clear();
     }
 
-    update_providers();
     const auto str = simple_print_table_to_std_string(titles_lat, table_vals);
     std::cout << "\n" << str << std::endl;
 }
 
 void ccdb::ccdb::get_proxy()
 {
-    auto [proxy_list, proxy_lat] = backend_instance.get_proxies_and_latencies_as_pair();
-    // mandatory update for each pull
-    backend_instance.update_proxy_list();
-    update_providers();
-    proxy_list = backend_instance.get_proxies_and_latencies_as_pair().first;
+    refresh_proxies();
+    const auto [proxy_list, proxy_lat] = backend_instance.get_proxies_and_latencies_as_pair();
     const std::vector<std::string> table_titles = { sprint("Group"), sprint("Sel"), sprint("Proxy Candidates") };
     std::vector<std::vector<std::string>> table_vals;
 
@@ -284,7 +280,8 @@ void ccdb::ccdb::get_proxy()
         });
     });
 
-    simple_print_table_w_pager(table_titles, table_vals);
+    if (less.empty()) simple_print_table(table_titles, table_vals);
+    else simple_print_table_w_pager(table_titles, table_vals);
 }
 
 void ccdb::ccdb::get_providerRules()
@@ -541,6 +538,7 @@ void ccdb::ccdb::upgrade(const std::vector<std::string>& command_vector)
 
 void ccdb::ccdb::get_latencyHistory(std::vector<std::string> command_vector)
 {
+    const auto proxies = refresh_proxies();
     command_vector.erase(command_vector.begin(), command_vector.begin() + 2); // first two elements are discarded
     if (command_vector.empty())
     {
@@ -572,8 +570,8 @@ void ccdb::ccdb::get_latencyHistory(std::vector<std::string> command_vector)
 
     for (auto & proxyName : command_vector)
     {
-        const auto metadata = backend_instance.get_proxy_metadata(proxyName);
-        if (const auto json = json::parse(metadata); json.contains("extra"))
+        if (!proxies.contains(proxyName)) continue;
+        if (const auto &json = proxies.at(proxyName); json.contains("extra"))
         {
             utils::print(color::color(0,0,5,5,5,5), proxyName, color::no_color(), "\n");
             for (const auto & [ url, latency_history ] : json["extra"].items())
@@ -612,9 +610,13 @@ void ccdb::ccdb::get_latencyHistory(std::vector<std::string> command_vector)
     }
 }
 
-void ccdb::ccdb::get_vecGroupProxy(const bool show_vgroups)
+nlohmann::json ccdb::ccdb::refresh_proxies(const bool show_vgroups)
 {
-    backend_instance.update_proxy_list();
+    auto metadata = backend_instance.update_proxy_list();
+    update_providers();
+    // Keep interactive IDs stable until the user asks for a new vector table.
+    if (!show_vgroups && !index_to_proxy_name_list.empty()) return metadata;
+
     auto [proxy_list, proxy_lat] = backend_instance.get_proxies_and_latencies_as_pair();
     const std::vector<std::string> table_titles = { "Vector", "Group / Endpoint" };
     std::vector<std::vector<std::string>> table_vals;
@@ -647,19 +649,18 @@ void ccdb::ccdb::get_vecGroupProxy(const bool show_vgroups)
     auto add_pair = [&](const std::pair<std::string, uint64_t> & pair)
     {
         index_to_proxy_name_list.emplace(pair.second, pair.first);
-        push_line(std::to_string(pair.second), pair.first);
+        if (show_vgroups) push_line(std::to_string(pair.second), pair.first);
     };
 
     index_to_proxy_name_list.clear();
     std::ranges::for_each(index_to_name_proxy_endpoint, add_pair);
     std::ranges::for_each(index_to_name_group_name, add_pair);
 
-    // add my shit in it
-    update_providers();
-
     if (show_vgroups) {
-        simple_print_table_w_pager(table_titles, table_vals);
+        if (less.empty()) simple_print_table(table_titles, table_vals);
+        else simple_print_table_w_pager(table_titles, table_vals);
     }
+    return metadata;
 }
 
 void ccdb::ccdb::get_filter()
@@ -838,7 +839,7 @@ void ccdb::ccdb::get_sort_by() {
 
 void ccdb::ccdb::map_proxy_chain()
 {
-    backend_instance.update_proxy_list();
+    refresh_proxies();
     const auto & [ proxy_list, latencies ] = backend_instance.get_proxies_and_latencies_as_pair();
     std::map < std::string, std::vector < std::string > > path_map;
     std::ranges::for_each(proxy_list, [&](const std::pair < std::string, std::pair < std::vector<std::string>, std::string> > & element)

@@ -53,29 +53,29 @@ namespace utils = ccdb::utils;
 
 namespace
 {
-    utils::PreDefinedArgumentType::PreDefinedArgument MainArgument =
+    constexpr utils::PreDefinedArgumentType_Single MainArgument[] =
     {
-        { .short_name = 'h', .long_name = "help",       .argument_required = false, .description = utils::get_text("Show help") },
-        { .short_name = 'v', .long_name = "version",    .argument_required = false, .description = utils::get_text("Show version") },
-        { .short_name = 'V', .long_name = "version-license", .argument_required = false, .description = utils::get_text("Show version along with LICENSE") },
-        { .short_name = 'u', .long_name = "url",        .argument_required = true,  .description = utils::get_text("Backend url, usually http://localhost:9090") },
-        { .short_name = 'x', .long_name = "execute",    .argument_required = true,  .description = utils::get_text("Execute a CCDB command") },
-        { .short_name = 't', .long_name = "token",      .argument_required = true,  .description = utils::get_text("Backend HTTP auth password") },
-        { .short_name = 'l', .long_name = "latency_url",.argument_required = true,  .description = utils::get_text("Latency URL") },
-        { .short_name = -1,  .long_name = "subinfo",    .argument_required = false, .description = utils::get_text("Get subinfo") },
-        { .short_name = -1,  .long_name = "subinfo_url",.argument_required = true,  .description = utils::get_text("Specify subscription URL (only for --subinfo)") },
-        { .short_name = -1,  .long_name = "subinfo_timeout",.argument_required = true,  .description = utils::get_text("Timeout of subinfo puller (in seconds, only for --subinfo, default is 15s)") },
-        { .short_name = -1,  .long_name = "subinfo_user-agent",.argument_required = true,  .description = utils::get_text("User agent of subinfo puller (only for --subinfo, default is `clash-verge/2.1.0`)") },
-        { .short_name = -1,  .long_name = "report-issue",.argument_required = false,.description = utils::get_text("File a BUG report") },
-        { .short_name = -1,  .long_name = "use-color-scheme", .argument_required = true, .description = utils::get_text("Specify a color scheme: legacy, distinct, continuous. Default is `distinct`") },
-        { .short_name = 'Q', .long_name = "quiet", .argument_required = false, .description = utils::get_text("No banner or version info on start") },
+        { .short_name = 'h', .long_name = "help",       .argument_required = false, .description = "Show help" },
+        { .short_name = 'v', .long_name = "version",    .argument_required = false, .description = "Show version" },
+        { .short_name = 'V', .long_name = "version-license", .argument_required = false, .description = "Show version along with LICENSE" },
+        { .short_name = 'u', .long_name = "url",        .argument_required = true,  .description = "Backend url, usually http://localhost:9090" },
+        { .short_name = 'x', .long_name = "execute",    .argument_required = true,  .description = "Execute a CCDB command" },
+        { .short_name = 't', .long_name = "token",      .argument_required = true,  .description = "Backend HTTP auth password" },
+        { .short_name = 'l', .long_name = "latency_url",.argument_required = true,  .description = "Latency URL" },
+        { .short_name = -1,  .long_name = "subinfo",    .argument_required = false, .description = "Get subinfo" },
+        { .short_name = -1,  .long_name = "subinfo_url",.argument_required = true,  .description = "Specify subscription URL (only for --subinfo)" },
+        { .short_name = -1,  .long_name = "subinfo_timeout",.argument_required = true,  .description = "Timeout of subinfo puller (in seconds, only for --subinfo, default is 15s)" },
+        { .short_name = -1,  .long_name = "subinfo_user-agent",.argument_required = true,  .description = "User agent of subinfo puller (only for --subinfo, default is `clash-verge/2.1.0`)" },
+        { .short_name = -1,  .long_name = "report-issue",.argument_required = false,.description = "File a BUG report" },
+        { .short_name = -1,  .long_name = "use-color-scheme", .argument_required = true, .description = "Specify a color scheme: legacy, distinct, continuous. Default is `distinct`" },
+        { .short_name = 'Q', .long_name = "quiet", .argument_required = false, .description = "No banner or version info on start" },
 #ifdef ENABLE_CRASH_CATCHER
-        { .short_name = -1,  .long_name = "backtrace", .argument_required = false, .description = utils::get_text("Load symbol table for CCDB") },
-        { .short_name = -1,  .long_name = "feedBacktrace", .argument_required = false, .description = utils::get_text("Print a symbol trace from CCDB crash report, requires `--backtrace`") },
+        { .short_name = -1,  .long_name = "backtrace", .argument_required = false, .description = "Load symbol table for CCDB" },
+        { .short_name = -1,  .long_name = "feedBacktrace", .argument_required = false, .description = "Print a symbol trace from CCDB crash report, requires `--backtrace`" },
 #endif //ENABLE_CRASH_CATCHER
 #ifdef __YES_ENABLE_THE_CCDB_FUCK_AROUND_FEATURES__
-        { .short_name = -1,  .long_name = "maxmind-geoip-helper", .argument_required = true, .description = utils::get_text("Load MaxMind GeoIP database for `get connection`") },
-        { .short_name = -1,  .long_name = "dns-over-https-query", .argument_required = true, .description = utils::get_text("Loading MaxMind GeoIP database will enable DoH audit for `destination`, this option specify how DNS is resolved.") },
+        { .short_name = -1,  .long_name = "maxmind-geoip-helper", .argument_required = true, .description = "Load MaxMind GeoIP database for `get connection`" },
+        { .short_name = -1,  .long_name = "dns-over-https-query", .argument_required = true, .description = "Loading MaxMind GeoIP database will enable DoH audit for `destination`, this option specify how DNS is resolved." },
 #endif
     };
 #ifdef __CCDB_ENABLE_LOCAL_MULTICASTING__
@@ -509,7 +509,7 @@ main
         std::string sub_url;
         std::string header = "clash-verge/2.1.0";
 
-        const utils::PreDefinedArgumentType PreDefinedArguments(MainArgument);
+        constexpr utils::PreDefinedArgumentType PreDefinedArguments(MainArgument);
         utils::ArgumentParser ArgumentParser(argc, argv, PreDefinedArguments);
         const auto parsed = ArgumentParser.parse();
 
@@ -536,6 +536,8 @@ main
 
             return EXIT_SUCCESS;
         }
+
+        utils::init_terminfo();
 
         if (parsed.contains("report-issue")) {
 #ifdef __USE_IMG__

@@ -50,7 +50,7 @@ std::string ccdb::utils::PreDefinedArgumentType::print_help() const
         }
 
         show.name = oss.str();
-        show.description = description;
+        show.description = get_text(description);
         list.push_back(show);
     }
 

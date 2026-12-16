@@ -873,14 +873,25 @@ void ccdb::ccdb::init()
     }
 
 #endif //__WINDOWS_MSVC_BUILD__
-    backend_instance.start_continuous_updates();
-    get_vecGroupProxy(false);
+    // Interactive completion needs the initial proxy numbers. One-shot commands
+    // acquire their own data only after aliases and pipelines are resolved.
+    if (!execute_and_no_interactive) {
+        backend_instance.start_continuous_updates();
+        refresh_proxies();
+    }
+
+    auto live_command = [this](auto handler) {
+        return [this, handler](const std::vector<std::string> &args) {
+            backend_instance.start_continuous_updates();
+            return handler(args);
+        };
+    };
 
     std::vector < std::pair < std::string, std::function<bool(const std::vector<std::string> &)> > > commandMatches;
     commandMatches.reserve(128);
     commandMatches.emplace_back("quit", [](const auto &){return false;});
     commandMatches.emplace_back("exit", [](const auto &){return false;});
-    commandMatches.emplace_back(R"(nload(?: logcat)?)", [this](const auto & vec) { nload(vec); return true; });
+    commandMatches.emplace_back(R"(nload(?: logcat)?)", live_command([this](const auto & vec) { nload(vec); return true; }));
     commandMatches.emplace_back("reset", [](const auto &) { reset_terminal_mode_forcefully(); return true; });
     commandMatches.emplace_back("ccdbrc", [this](const auto &) { ccdbrc(); return true; });
     commandMatches.emplace_back("clearLogs", [this](const auto &) {
@@ -895,12 +906,12 @@ void ccdb::ccdb::init()
     commandMatches.emplace_back("exportColorScheme", [](const auto &) { color::export_color_scheme(); return true; });
 #endif
 
-    commandMatches.emplace_back(R"(get connections?(?: hide [\d|,-]+)?)", [this](const auto &command_vector) { get_connections(command_vector); return true; });
+    commandMatches.emplace_back(R"(get connections?(?: hide [\d|,-]+)?)", live_command([this](const auto &command_vector) { get_connections(command_vector); return true; }));
     commandMatches.emplace_back(R"(get latency(?: [\d]+)?)", [this](const auto &command_vector) { get_latency(command_vector); return true; });
-    commandMatches.emplace_back("get log", [this](const auto &) { get_log(); return true; });
+    commandMatches.emplace_back("get log", live_command([this](const auto &) { get_log(); return true; }));
     commandMatches.emplace_back("get mode", [this](const auto &) { std::cout << backend_instance.get_current_mode() << std::endl; return true; });
     commandMatches.emplace_back("get proxy", [this](const auto &) { get_proxy(); return true; });
-    commandMatches.emplace_back("get vecGroupProxy", [this](const auto &) { get_vecGroupProxy(); return true; });
+    commandMatches.emplace_back("get vecGroupProxy", [this](const auto &) { refresh_proxies(true); return true; });
     commandMatches.emplace_back("get version", [this](const auto &)
     {
         std::cout << std::string(json::parse(backend_instance.get_version())["version"]) << std::endl;
@@ -992,7 +1003,10 @@ void ccdb::ccdb::init()
     commandMatches.emplace_back("apply", [this](const auto &) { apply(); return true; });
     commandMatches.emplace_back("get memory info", [this](const auto &)
     {
-        std::cout << value_to_size(backend_instance.current_memory_in_use_by_mihomo.load(std::memory_order_relaxed)) << std::endl;
+        const auto usage = execute_and_no_interactive
+            ? backend_instance.backend_client_ref.memory_sample()
+            : backend_instance.current_memory_in_use_by_mihomo.load(std::memory_order_relaxed);
+        std::cout << value_to_size(usage) << std::endl;
         return true;
     });
 
@@ -1022,9 +1036,9 @@ void ccdb::ccdb::init()
     });
 
 #ifdef __YES_ENABLE_THE_CCDB_FUCK_AROUND_FEATURES__
-    commandMatches.emplace_back(R"(tlsWatchdog(?: dryRun)?)", [this](const auto &command_vector) {
+    commandMatches.emplace_back(R"(tlsWatchdog(?: dryRun)?)", live_command([this](const auto &command_vector) {
         tls_watchdog(command_vector); return true;
-    });
+    }));
 #endif //__YES_ENABLE_THE_CCDB_FUCK_AROUND_FEATURES__
 
 #ifdef __YES_ENABLE_THE_CCDB_FUCK_AROUND_FEATURES__

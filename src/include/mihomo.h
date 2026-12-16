@@ -40,7 +40,8 @@ class mihomo
 {
     std::string token_;
     std::string backend_address_;
-    std::atomic_bool info_streaming_pulling_ = true;
+    void read_stream(const std::string &path, std::stop_token stop,
+                     const httplib::ContentReceiver &receive) const;
 
 public:
     explicit mihomo(std::string direct_url, std::string token)
@@ -51,8 +52,7 @@ public:
     const std::string & backend_address = backend_address_;
 
     [[nodiscard]] bool change_proxy(const std::string & group_name, const std::string & proxy_name) const;
-    void abort() noexcept { info_streaming_pulling_.store(false, std::memory_order_release); }
-    void resume() noexcept { info_streaming_pulling_.store(true, std::memory_order_release); }
+    [[nodiscard]] uint64_t memory_sample() const;
     [[nodiscard]] bool change_config(const std::string& json) const;
     [[nodiscard]] bool change_proxy_mode(const std::string & mode) const { return change_config( R"({"mode": ")" + mode +  "\"}"); }
     [[nodiscard]] bool close_all_connections() const;
@@ -65,6 +65,12 @@ public:
 
     template <bool ProgressSupplyCheck = true, typename Method, typename... Args>
     httplib::Result generic_request(Method method, httplib::Headers headers, Args&&... args) const
+    {
+        return request_with_stop<ProgressSupplyCheck>({}, method, std::move(headers), std::forward<Args>(args)...);
+    }
+
+    template <bool ProgressSupplyCheck = true, typename Method, typename... Args>
+    httplib::Result request_with_stop(std::stop_token stop, Method method, httplib::Headers headers, Args&&... args) const
     {
         auto ref_tuple = std::forward_as_tuple(args...);
         using LastType = std::tuple_element_t<sizeof...(Args) - 1, std::tuple<Args...>>;
@@ -79,6 +85,8 @@ public:
             http_cli.set_default_headers(headers);
         }
 
+        std::stop_callback cancel(stop, [&] { http_cli.stop(); });
+        if (stop.stop_requested()) throw std::runtime_error("Request cancelled");
         httplib::Result res;
         if constexpr (!ProgressSupplyCheck ||
             std::is_same_v<LastType, httplib::UploadProgress> || std::is_same_v<LastType, httplib::DownloadProgress>)
@@ -117,14 +125,9 @@ public:
     {
         std::string buffer;
 
-        const auto keep_running = [&]() noexcept {
-            return !stop_token.stop_requested()
-                && info_streaming_pulling_.load(std::memory_order_acquire);
-        };
-
         const httplib::ContentReceiver puller = [&](const char* data, const size_t len) -> bool
         {
-            if (!keep_running()) return false;
+            if (stop_token.stop_requested()) return false;
 
             buffer.append(data, len);
             auto pos = buffer.find('\n');
@@ -137,24 +140,12 @@ public:
                 pos = buffer.find('\n');
             }
 
-            return keep_running();
+            return !stop_token.stop_requested();
         };
 
-
-        httplib::Client http_cli(backend_address_);
-        ccdb::utils::set_ssl_automatically(http_cli, backend_address_);
-        http_cli.set_decompress(false);
-        http_cli.set_read_timeout(3, 0);
-        if (!token_.empty())
-        {
-            const httplib::Headers headers = {
-                {"Authorization", "Bearer " + token_}
-            };
-            http_cli.set_default_headers(headers);
-        }
-
-        while (keep_running()) {
-            http_cli.Get(endpoint_name, puller);
+        while (!stop_token.stop_requested()) {
+            buffer.clear();
+            read_stream(endpoint_name, stop_token, puller);
         }
     }
 

@@ -193,6 +193,7 @@ private:
 #ifdef __CCDB_ENABLE_LOCAL_MULTICASTING__
     std::atomic_bool alive { true };
     std::jthread ccdb_multicast_watcher;
+    void start_multicast_watcher();
 #endif //__CCDB_ENABLE_LOCAL_MULTICASTING__
     std::deque < std::vector < std::string > > logs;
     std::mutex logs_mutex;
@@ -374,12 +375,11 @@ public:
     [[nodiscard]] std::vector < std::vector < std::string > > get_logs();
     [[nodiscard]] proxy_info_summary_t get_proxies_and_latencies_as_pair();
     [[nodiscard]] std::string get_config() const;
-    [[nodiscard]] std::string get_proxy_metadata(const std::string & proxy_name) const;
     [[nodiscard]] std::string get_rules() const;
     [[nodiscard]] std::string get_providerRules() const;
     [[nodiscard]] std::string generic_post(const std::string & tail) const;
     [[nodiscard]] std::string generic_put(const std::string & tail) const;
-    [[nodiscard]] std::string generic_get(const std::string & tail) const;
+    [[nodiscard]] std::string generic_get(const std::string & tail, std::stop_token stop = {}) const;
     [[nodiscard]] std::string generic_delete(const std::string & tail) const;
     [[nodiscard]] std::string get_version() const;
     [[nodiscard]] std::string get_current_mode() const;
@@ -387,7 +387,7 @@ public:
     void stop_continuous_updates();
     void start_continuous_updates();
 
-    void update_proxy_list();
+    nlohmann::json update_proxy_list();
     void latency_test(const std::string & url = "https://www.google.com/generate_204", int timeout = 15000);
     bool change_proxy_using_backend(const std::string & group_name, const std::string & proxy_name);
     bool change_proxy_mode(const std::string & mode) const { return backend_client.change_proxy_mode(mode); }

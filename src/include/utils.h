@@ -493,6 +493,10 @@ namespace ccdb::utils
         return sha256sum(data.data(), data.size());
     };
 
+#ifndef __WINDOWS_MSVC_BUILD__
+    void init_terminfo();
+#endif
+
     /// Automatic terminal setup
     class setup_term
     {

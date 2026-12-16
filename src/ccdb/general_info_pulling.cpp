@@ -1136,6 +1136,13 @@ backend_client(url, token), get_buffered_logs(get_buffered_logs_)
         }
     }
 
+#endif
+}
+
+#ifdef __CCDB_ENABLE_LOCAL_MULTICASTING__
+void general_info_pulling::start_multicast_watcher()
+{
+    if (ccdb_multicast_watcher.joinable()) return;
     ccdb_multicast_watcher = std::jthread([this]
     {
         while (alive)
@@ -1161,6 +1168,7 @@ backend_client(url, token), get_buffered_logs(get_buffered_logs_)
                     }
                 }
 
+                if (!alive) break;
                 if (pending_client_hello_.exchange(false) && keep_pull_continuous_updates.load())
                     broadcast(GENERIC_MESSAGE_HELLO, client_hello);
 
@@ -1176,15 +1184,17 @@ backend_client(url, token), get_buffered_logs(get_buffered_logs_)
             }
         }
     });
-
-#endif //__CCDB_ENABLE_LOCAL_MULTICASTING__
 }
+#endif //__CCDB_ENABLE_LOCAL_MULTICASTING__
 
 general_info_pulling::~general_info_pulling()
 {
 #ifdef __CCDB_ENABLE_LOCAL_MULTICASTING__
     alive.store(false, std::memory_order_release);
-    if (ccdb_multicast_watcher.joinable()) ccdb_multicast_watcher.join();
+    if (ccdb_multicast_watcher.joinable()) {
+        notifications.push({});
+        ccdb_multicast_watcher.join();
+    }
 #endif //__CCDB_ENABLE_LOCAL_MULTICASTING__
     stop_continuous_updates();
 }
@@ -1547,11 +1557,13 @@ void general_info_pulling::log_synchronization_notification(const nlohmann::json
 
 void general_info_pulling::pull_continuous_updates()
 {
+    std::condition_variable_any wake;
+    std::mutex wait_mutex;
     ccdb::utils::thread_group workers;
 
     auto make_thread = [&]<typename Func>(Func worker, const std::string & name = "")
     {
-        workers.emplace_back([this, worker = std::move(worker), name](const std::stop_token stop_token) mutable
+        workers.emplace_back([this, &wake, &wait_mutex, worker = std::move(worker), name](const std::stop_token stop_token) mutable
         {
             if (force_quit.load()) return;
             while (!stop_token.stop_requested() && !force_quit.load())
@@ -1562,13 +1574,14 @@ void general_info_pulling::pull_continuous_updates()
                 }
                 catch (std::exception & e)
                 {
+                    if (stop_token.stop_requested() || force_quit.load()) break;
                     nlohmann::json json = {
                         { "type", "ERROR" },
                         {"payload", e.what() }
                     };
                     update_from_logs(json.dump());
-                    if (stop_token.stop_requested() || force_quit.load()) break;
-                    std::this_thread::sleep_for(std::chrono::milliseconds(500));
+                    std::unique_lock lock(wait_mutex);
+                    wake.wait_for(lock, stop_token, std::chrono::milliseconds(500), [] { return false; });
                 }
             }
         });
@@ -1592,22 +1605,24 @@ void general_info_pulling::pull_continuous_updates()
         while (keep_running()) {
             const auto before = std::chrono::steady_clock::now();
             try {
-                update_from_connections(generic_get("/connections"));
+                update_from_connections(generic_get("/connections", stop_token));
             } catch (const std::exception& e) {
+                if (stop_token.stop_requested()) break;
                 nlohmann::json json = {
                          { "type", "ERROR" },
                          {"payload", e.what() }
                      };
                 update_from_logs(json.dump());
             }
-            std::this_thread::sleep_until(before + std::chrono::milliseconds(500));
+            std::unique_lock lock(wait_mutex);
+            wake.wait_until(lock, stop_token, before + std::chrono::milliseconds(500), [] { return false; });
         }
     }, "/connections");
 
     // /logs puller
     make_thread([&](const std::stop_token stop_token)
     {
-        const auto configJSON = json::parse(get_config());
+        const auto configJSON = json::parse(generic_get("/configs", stop_token));
         puller_logLevel.set(std::string(configJSON["log-level"]));
         backend_client.get_stream_info("/logs?&level=" + puller_logLevel.get(),
                                 stop_token,
@@ -1667,7 +1682,6 @@ void general_info_pulling::stop_continuous_updates()
 #endif
 
     keep_pull_continuous_updates.store(false, std::memory_order_release);
-    backend_client.abort();
 #ifdef __CCDB_ENABLE_LOCAL_MULTICASTING__
     pending_cv_.notify_all();
 #endif //__CCDB_ENABLE_LOCAL_MULTICASTING__
@@ -1702,7 +1716,9 @@ void general_info_pulling::start_continuous_updates()
 #endif
         keep_pull_continuous_updates.exchange(true)) return;
 
-    backend_client.resume();
+#ifdef __CCDB_ENABLE_LOCAL_MULTICASTING__
+    start_multicast_watcher();
+#endif
     continuous_update_workers_.emplace_back([this]
     {
         try {
@@ -1747,10 +1763,11 @@ void general_info_pulling::start_continuous_updates()
 #endif //__CCDB_ENABLE_LOCAL_MULTICASTING__
 }
 
-void general_info_pulling::update_proxy_list()
+nlohmann::json general_info_pulling::update_proxy_list()
 {
     const std::vector<std::string> ignored_proxies = { "COMPATIBLE", "PASS", "REJECT", "REJECT-DROP", "PASS-RULE" };
     const std::string proxies = generic_get("/proxies");
+    nlohmann::json data;
     try
     {
         std::lock_guard lock(proxy_list_mtx);
@@ -1758,8 +1775,9 @@ void general_info_pulling::update_proxy_list()
         proxy_latency.clear();
         proxy_list.clear();
 
-        for (const json data = json::parse(proxies);
-            const auto & proxy : data["proxies"])
+        auto response = json::parse(proxies);
+        data = std::move(response.at("proxies"));
+        for (const auto & proxy : data)
         {
             std::string string_name(proxy["name"]);
             if (std::ranges::find(ignored_proxies, string_name) != ignored_proxies.end()) {
@@ -1797,6 +1815,7 @@ void general_info_pulling::update_proxy_list()
     {
         ccdb::utils::print<ccdb::utils::is_error>("Cannot update proxy list: ", e.what(), "\n");
     }
+    return data;
 }
 
 void general_info_pulling::latency_test(const std::string & url, const int timeout)
@@ -1962,20 +1981,6 @@ std::string general_info_pulling::get_config() const
     return generic_get("/configs");
 }
 
-std::string general_info_pulling::get_proxy_metadata(const std::string& proxy_name) const
-{
-    try
-    {
-        const std::string ret = generic_get("/proxies");
-        const auto proxies = nlohmann::json::parse(ret);
-        return proxies["proxies"][proxy_name].dump(4);
-    }
-    catch (...)
-    {
-        return { };
-    }
-}
-
 std::string general_info_pulling::get_rules() const
 {
     return generic_get("/rules");
@@ -2000,9 +2005,9 @@ std::string general_info_pulling::generic_put(const std::string & tail) const
     throw std::runtime_error(std::to_string(res->status) + ": " + res->body);
 }
 
-std::string general_info_pulling::generic_get(const std::string &tail) const
+std::string general_info_pulling::generic_get(const std::string &tail, std::stop_token stop) const
 {
-    const auto res = backend_client.generic_request((mihomo::DownloadMethod_path_prgrs)&httplib::Client::Get, {}, tail);
+    const auto res = backend_client.request_with_stop(stop, (mihomo::DownloadMethod_path_prgrs)&httplib::Client::Get, {}, tail);
     if (res->status == 200) return res->body;
     throw std::runtime_error(std::to_string(res->status) + ": " + res->body);
 }
@@ -2057,7 +2062,7 @@ void general_info_pulling::receiveNotification(std::vector<uint8_t> & data)
 {
     data.clear();
     std::optional<notifications_t> notification;
-    while (alive && ((notification = notifications.wait_for(1000))) )
+    while (alive && (notification = notifications.wait_for(1000)) && alive)
     {
         {
             uint64_t packName_cur, pack_cur;

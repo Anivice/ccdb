@@ -428,13 +428,12 @@ void ccdb::ccdb::proxyView()
     utils::thread_group local_workers;
     std::atomic_bool running = true;
     uint64_t frame_index = 0;
-    ccdb_atomic_t<frame_data_t> frame_data;
+    NotificationType<frame_data_t> frame_data;
     std::atomic_int row_ = utils::get_line_size(), col_ = utils::get_col_size(),
         mouse_x_ = -1, mouse_y_ = -1, leading_space_ = 0, max_leading_space_ = 0, skip_lines_ = 0, max_skip_lines_ = 0;
     cross_frame_context_t cross_frame_context;
     std::atomic_bool window_size_changed = false;
     auto watcher_ = watcher.make_status_watcher();
-    frame_data.set({});
 
     local_workers.emplace_back([&] {
        display(frame_data, &running);
@@ -467,7 +466,6 @@ void ccdb::ccdb::proxyView()
 
     auto get_proxy_map = [this]->tsl::hopscotch_map<std::string, cross_frame_context_t::ProxyNode>
     {
-        backend_instance.update_proxy_list();
         const auto & proxy_list = backend_instance.get_proxies_and_latencies_as_pair().first;
         std::map < std::string, std::vector < std::string > > path_map;
         std::ranges::for_each(proxy_list, [&](const std::pair < std::string, std::pair < std::vector<std::string>, std::string> > & element)
@@ -509,9 +507,9 @@ void ccdb::ccdb::proxyView()
     };
     cross_frame_context.update_proxy_endpoint_info = [&]
     {
+        auto metadata = backend_instance.update_proxy_list();
         cross_frame_context.proxy_list = get_proxy_map();
-        // cross_frame_context.latency_map.get([](auto & lat){ lat.clear(); });
-        local_workers.emplace_back([&]
+        local_workers.emplace_back([&, proxies = std::move(metadata)]
         {
             std::vector<std::string> list;
             const auto & groups = backend_instance.get_proxies_and_latencies_as_pair().first;
@@ -526,8 +524,8 @@ void ccdb::ccdb::proxyView()
 
             for (const auto & proxyName : list)
             {
-                const auto metadata = backend_instance.get_proxy_metadata(proxyName);
-                if (const auto json = json::parse(metadata); json.contains("extra"))
+                if (!proxies.contains(proxyName)) continue;
+                if (const auto &json = proxies.at(proxyName); json.contains("extra"))
                 {
                     for (const auto & [ url, latency_history ] : json["extra"].items())
                     {
@@ -607,7 +605,7 @@ void ccdb::ccdb::proxyView()
         const auto now = std::chrono::steady_clock::now();
         if (window_size_changed.load(std::memory_order_relaxed))
         {
-            frame_data.set({
+            frame_data.push({
                .frame_index = frame_index++,
                .frame = "",
                .clear = true,
@@ -713,7 +711,7 @@ void ccdb::ccdb::proxyView()
             frame << width_strip;
         }
 
-        frame_data.set({
+        frame_data.push({
                .frame_index = frame_index++,
                .frame = frame.str(),
                .clear = false,
@@ -724,6 +722,7 @@ void ccdb::ccdb::proxyView()
     }
 
     running = false;
+    frame_data.push({ .pause = true });
     watcher_.stop();
     local_workers.join_all();
 }

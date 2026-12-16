@@ -430,7 +430,7 @@ namespace ccdb
         void get_providerRules();
         void upgrade(const std::vector<std::string> & command_vector);
         void get_latencyHistory(std::vector<std::string> command_vector);
-        void get_vecGroupProxy(bool show_vgroups = true);
+        nlohmann::json refresh_proxies(bool show_vgroups = false);
         void set_mode(const std::vector<std::string> & command_vector) const;
         void __attribute_deprecated__ set_group(const std::vector<std::string> & command_vector);
         void set_vgroup(const std::vector<std::string> & command_vector);

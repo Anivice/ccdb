@@ -212,7 +212,37 @@ if ("${CMAKE_BUILD_STATIC}" STREQUAL "True")
     endif ()
 else ()
     add_library(ccdb SHARED ${CCDB_SRC_FILES})
+    # DT_RELR requires a compatible runtime loader. Skip AppImage and cross builds.
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT CCDB_APPIMAGE_BUILD AND NOT CMAKE_CROSSCOMPILING)
+        include(CheckCSourceCompiles)
+        include(CheckLinkerFlag)
+        check_c_source_compiles("
+            #include <features.h>
+            #if !__GLIBC_PREREQ(2, 36)
+            #error Loader lacks DT_RELR support
+            #endif
+            int main(void) { return 0; }" CCDB_GLIBC_RELR)
+        check_linker_flag(C "LINKER:-z,pack-relative-relocs" CCDB_LINKER_RELR)
+        if(CCDB_GLIBC_RELR AND CCDB_LINKER_RELR)
+            option(CCDB_USE_RELR "Pack relative relocations (requires glibc 2.36+)" ON)
+            if(CCDB_USE_RELR)
+                target_link_options(ccdb PRIVATE "LINKER:-z,pack-relative-relocs")
+            endif()
+        endif()
+    endif()
 endif ()
+
+if(NOT CMAKE_CROSSCOMPILING)
+    set(tar_binary "${CMAKE_BINARY_DIR}/tar/install/bin/tar")
+    set(tar_header "${CMAKE_CURRENT_BINARY_DIR}/tar_version.h")
+    add_custom_command(OUTPUT "${tar_header}"
+        COMMAND "${CMAKE_COMMAND}" "-DTAR_BINARY=${tar_binary}" "-DOUTPUT=${tar_header}"
+                -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/TarVersion.cmake"
+        DEPENDS TAR "${tar_binary}" cmake/TarVersion.cmake
+        VERBATIM)
+    target_sources(ccdb PRIVATE "${tar_header}")
+    set_property(SOURCE versions.cpp APPEND PROPERTY COMPILE_DEFINITIONS CCDB_EMBED_TAR_VERSION)
+endif()
 
 target_include_directories(ccdb PRIVATE ./include ${READLINE_INCLUDE_DIR} ${CMAKE_BINARY_DIR})
 # GitHub release redirects can carry Content-Security-Policy headers above 8 KiB.

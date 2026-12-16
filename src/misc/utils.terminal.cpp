@@ -344,62 +344,49 @@ ccdb::utils::cmd_status ccdb::utils::tar(const std::vector<std::string> & args, 
     };
 }
 
-#ifndef __attribute_used__
-# if __has_attribute (__used__)
-#   define __attribute_used__ __attribute__ ((__used__))
-#   define __attribute_noinline__ __attribute__ ((__noinline__))
-# else
-#   define __attribute_used__ __attribute__ ((__unused__))
-#   define __attribute_noinline__ /* Ignore */
-# endif
-#endif //__attribute_used__
 namespace
 {
     std::atomic_bool term_inited = false;
-    __attribute_used__
-    class init_term_t
+}
+
+void ccdb::utils::init_terminfo()
+{
+    try
     {
-    public:
-        init_term_t()
-        {
-            try
-            {
-                // setup terminfo
-                const auto cache = ccdb::utils::getenv("HOME") + "/.cache";
-                if (!std::filesystem::exists(cache)) {
-                    std::filesystem::create_directories(cache);
-                }
-
-                if (ccdb::utils::getenv("TERMINFO").empty())
-                {
-                    const auto target = cache + "/terminfo";
-                    if (!std::filesystem::exists(target))
-                    {
-                        std::filesystem::create_directories(target);
-                        std::vector<uint8_t> compressed_terminfo(terminfotar_len);
-                        std::memcpy(compressed_terminfo.data(), terminfotar, terminfotar_len);
-                        const auto decompressed_terminfo = ccdb::utils::decompress(compressed_terminfo);
-                        std::string decompressed_terminfo_string;
-                        decompressed_terminfo_string.resize(decompressed_terminfo.size());
-                        std::memcpy(decompressed_terminfo_string.data(), decompressed_terminfo.data(), decompressed_terminfo.size());
-                        const std::vector<std::string> argv = { "/proc/self/exe", "-x", "--directory=" + cache };
-                        const auto [fd_stdout, fd_stderr, status] = ccdb::utils::tar(argv, decompressed_terminfo_string);
-                        if (status != 0) {
-                            throw std::runtime_error("Failed to uncompress terminfo");
-                        }
-                    }
-
-                    setenv("TERMINFO", target.c_str(), 1);
-                    int err = 0;
-                    if (setupterm(nullptr, fileno(stdout), &err) != OK || err <= 0) {
-                        ccdb::utils::print<ccdb::utils::is_error>("setupterm failed: ", err, ", ", std::strerror(errno), "\n");
-                        return;
-                    }
-                }
-            } catch (std::exception&) { }
-            term_inited = true;
+        // setup terminfo
+        const auto cache = ccdb::utils::getenv("HOME") + "/.cache";
+        if (!std::filesystem::exists(cache)) {
+            std::filesystem::create_directories(cache);
         }
-    } init_term;
+
+        if (ccdb::utils::getenv("TERMINFO").empty())
+        {
+            const auto target = cache + "/terminfo";
+            if (!std::filesystem::exists(target))
+            {
+                std::filesystem::create_directories(target);
+                std::vector<uint8_t> compressed_terminfo(terminfotar_len);
+                std::memcpy(compressed_terminfo.data(), terminfotar, terminfotar_len);
+                const auto decompressed_terminfo = ccdb::utils::decompress(compressed_terminfo);
+                std::string decompressed_terminfo_string;
+                decompressed_terminfo_string.resize(decompressed_terminfo.size());
+                std::memcpy(decompressed_terminfo_string.data(), decompressed_terminfo.data(), decompressed_terminfo.size());
+                const std::vector<std::string> argv = { "/proc/self/exe", "-x", "--directory=" + cache };
+                const auto [fd_stdout, fd_stderr, status] = ccdb::utils::tar(argv, decompressed_terminfo_string);
+                if (status != 0) {
+                    throw std::runtime_error("Failed to uncompress terminfo");
+                }
+            }
+
+            ::setenv("TERMINFO", target.c_str(), 1);
+            int err = 0;
+            if (setupterm(nullptr, fileno(stdout), &err) != OK || err <= 0) {
+                ccdb::utils::print<ccdb::utils::is_error>("setupterm failed: ", err, ", ", std::strerror(errno), "\n");
+                return;
+            }
+        }
+    } catch (std::exception&) { }
+    term_inited = true;
 }
 
 ccdb::utils::setup_term::setup_term()

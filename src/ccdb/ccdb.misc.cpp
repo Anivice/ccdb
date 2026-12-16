@@ -41,7 +41,6 @@ using namespace ccdb::utils;
 
 void ccdb::ccdb::update_providers()
 {
-    backend_instance.update_proxy_list();
     auto proxy_list = backend_instance.get_proxies_and_latencies_as_pair().first;
     tsl::hopscotch_map <std::string, std::vector < std::string> > groups;
     for (const auto & [group, proxy] : proxy_list) {

@@ -57,6 +57,7 @@ void ccdb::ccdb::set_vgroup(const std::vector<std::string> & command_vector)
 {
     std::string group = command_vector[2], proxy = command_vector[3];
     try {
+        if (execute_and_no_interactive) refresh_proxies();
         if (index_to_proxy_name_list.empty())
         {
             print<is_error>("Run `get vecGroupProxy` first!\n");
@@ -81,7 +82,11 @@ void ccdb::ccdb::set_vgroup(const std::vector<std::string> & command_vector)
         const auto & group_name = index_to_proxy_name_list.at(group_vec);
         const auto & proxy_name = index_to_proxy_name_list.at(proxy_vec);
         print("Changing `", group_name, "` proxy endpoint to `", proxy_name, "`\n");
-        if (!backend_instance.change_proxy_using_backend(group_name, proxy_name))
+        // Only a persistent session needs the refreshed selection after a PUT.
+        const bool changed = execute_and_no_interactive
+            ? backend_instance.backend_client_ref.change_proxy(group_name, proxy_name)
+            : backend_instance.change_proxy_using_backend(group_name, proxy_name);
+        if (!changed)
         {
             print<is_error>("Failed to change proxy endpoint to `", proxy_name, "`\n");
             if (execute_and_no_interactive) throw std::runtime_error("");
@@ -127,10 +132,14 @@ void ccdb::ccdb::set_log_level(const std::vector<std::string> &command_vector)
     }
 
 #ifdef __CCDB_ENABLE_LOCAL_MULTICASTING__
+    // Multicast broadcasts need an active synchronization socket.
+    if (execute_and_no_interactive) backend_instance.start_continuous_updates();
     backend_instance.broadcast(general_info_pulling::SWITCH_LOG_LEVEL, command_vector[2]);
 #endif //__CCDB_ENABLE_LOCAL_MULTICASTING__
-    backend_instance.stop_continuous_updates();
-    backend_instance.start_continuous_updates();
+    if (!execute_and_no_interactive) {
+        backend_instance.stop_continuous_updates();
+        backend_instance.start_continuous_updates();
+    }
 }
 
 void ccdb::ccdb::set_sort_by(const std::vector<std::string> &command_vector)

@@ -1,5 +1,8 @@
 #ifndef __WINDOWS_MSVC_BUILD__
 #include "versions.h"
+#ifdef CCDB_EMBED_TAR_VERSION
+#include "tar_version.h"
+#endif
 #include "openssl/opensslv.h"
 #include "ncursesw/curses.h"
 #include "readline/readline.h"
@@ -57,9 +60,13 @@ version_string_::operator std::string()
         + " MaxMind: " + MMDB_lib_version()
 #endif //__YES_ENABLE_THE_CCDB_FUCK_AROUND_FEATURES__
         + "\n";
+#ifdef CCDB_EMBED_TAR_VERSION
+        version += tar_banner;
+#else
         auto [fd_stdout, fd_stderr, status] = ccdb::utils::tar({ "/proc/self/exe", "--version" }, "");
         while (!fd_stdout.empty() && fd_stdout.back() == '\n') fd_stdout.pop_back();
         if (status == 0) version += "     tar:\n --- " + ccdb::utils::replace_all(fd_stdout, "\n", "\n --- ") + "\n";
+#endif
     }
 
     return version;
