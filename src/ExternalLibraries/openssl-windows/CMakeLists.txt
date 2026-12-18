@@ -57,11 +57,11 @@ else()
 endif()
 message(STATUS "OpenSSL build: ${openssl_build_command} (${CCDB_OPENSSL_JOBS} jobs)")
 
-set(openssl_source "${CMAKE_CURRENT_LIST_DIR}/../openssl-4.0.3")
+set(openssl_source "${CMAKE_CURRENT_LIST_DIR}/../openssl-4.1.1")
 file(STRINGS "${openssl_source}/VERSION.dat" version_fields
     REGEX "^(MAJOR|MINOR|PATCH|PRE_RELEASE_TAG)=")
-if(NOT "${version_fields}" STREQUAL "MAJOR=4;MINOR=0;PATCH=3;PRE_RELEASE_TAG=")
-    message(FATAL_ERROR "Expected the vendored release OpenSSL 4.0.3")
+if(NOT "${version_fields}" STREQUAL "MAJOR=4;MINOR=1;PATCH=1;PRE_RELEASE_TAG=")
+    message(FATAL_ERROR "Expected the vendored release OpenSSL 4.1.1")
 endif()
 
 # Keep native paths short enough for NMake/MSVC without requiring long-path policy.

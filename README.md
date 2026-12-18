@@ -33,7 +33,7 @@ CCDB targets low-resource environments (for example, embedded devices) and users
 
 CCDB depends on the following open-source libraries:
 
-- [CPP-HTTPLIB v0.66.0](https://github.com/yhirose/cpp-httplib) (Embedded)
+- [CPP-HTTPLIB v0.72.0](https://github.com/yhirose/cpp-httplib) (Embedded)
 - [GNU Readline 8.3](https://ftp.gnu.org/gnu/readline/) (Embedded)
 - [GNU Readline 8.2](https://ftp.gnu.org/gnu/readline/)[ for Win32, patch from chrisant996/readline_win32_sample <commit/e0fc03409ace6dd44299d302693c8a6a44e94577>](https://github.com/chrisant996/readline_win32_sample) (Embedded, Windows specific)
 - [GNU Ncurses 6.6](https://ftp.gnu.org/gnu/ncurses/) (Embedded)
@@ -41,7 +41,7 @@ CCDB depends on the following open-source libraries:
 - [UTF8-CPP 4.2.1](https://github.com/nemtrif/utfcpp) (Embedded)
 - [JSON for Modern C++ 3.12.0 <commit/35705d79d878db5ca1a282ec0f8243a80010d24e>](https://github.com/nlohmann/json) (Embedded)
 - [Perl 5.42.0](https://www.perl.org/) (Not embedded, required by OpenSSL)
-- [OpenSSL 4.0.3](https://github.com/openssl/openssl) (Embedded)
+- [OpenSSL 4.1.1](https://github.com/openssl/openssl) (Embedded)
 - [GNU Tar 1.35](https://www.gnu.org/software/tar) (Embedded)
 - [XXD, from VIM <commit/24bf0b60e901b11a37d877cd5947849c18e1a602>](https://github.com/vim/vim/) (Not embedded, required by the build system)
 - [libpsl, 0.23.3](https://github.com/rockdaboot/libpsl/) (Embedded)
@@ -50,7 +50,7 @@ CCDB depends on the following open-source libraries:
 - [stb_image - v2.30 - public domain image loader](http://nothings.org/stb) (Embedded)
 - [CImg 4.0.3](https://www.cimg.eu/) (Embedded)
 - [libtiv - Original Copyright © 2017-2023, Stefan Haustein, Aaron Liu. Heavily Modified by Anivice](https://github.com/stefanhaustein/TerminalImageViewer) (Embedded)
-- [Abseil - C++ Common Libraries 20260526.0](https://github.com/abseil/abseil-cpp/) (Embedded, required by RE2)
+- [Abseil - C++ Common Libraries 20260817.0](https://github.com/abseil/abseil-cpp/) (Embedded, required by RE2)
 - [RE2, a regular expression library 2025-11-05 <commit/2da0056814cf180480a19f5cf811e7e1c054bf6d>](https://github.com/google/re2) (Embedded)
 - [C++ Cache implementation v0.1.1](https://github.com/vpetrigo/caches) (Embedded)
 - [ICU, International Components for Unicode 78.3](https://github.com/unicode-org/icu) (Embedded)
