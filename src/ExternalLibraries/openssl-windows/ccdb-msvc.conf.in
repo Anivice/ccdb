@@ -5,6 +5,6 @@
 my %targets = (
     "CCDB-VC-WIN64A" => {
         inherit_from => [ "VC-WIN64A" ],
-        lib_cflags => "/Zi /FS /Fdossl_static.pdb /Zl @crt_flag@",
+        lib_cflags => "@debug_flags@ /Zl @crt_flag@",
     },
 );

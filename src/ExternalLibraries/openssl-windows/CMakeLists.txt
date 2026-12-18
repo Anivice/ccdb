@@ -41,7 +41,9 @@ set(CCDB_OPENSSL_JOBS "${openssl_default_jobs}" CACHE STRING
 if(NOT CCDB_OPENSSL_JOBS MATCHES "^[1-9][0-9]*$")
     message(FATAL_ERROR "CCDB_OPENSSL_JOBS must be a positive integer")
 endif()
-if(CCDB_OPENSSL_JOBS GREATER 1)
+# MSVC can fail with D8050 when jom launches cl with debug records enabled.
+# Keep PDBs in symbol builds by using NMake for those configurations.
+if(CCDB_OPENSSL_JOBS GREATER 1 AND CMAKE_BUILD_TYPE MATCHES "^(Release|MinSizeRel)$")
     find_program(CCDB_OPENSSL_JOM NAMES jom
         HINTS "${CMAKE_CURRENT_LIST_DIR}/tools/jom"
         DOC "Native Windows jom executable for parallel OpenSSL builds")

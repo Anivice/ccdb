@@ -4,6 +4,8 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 add_subdirectory(ExternalLibraries/readline-win32)
 
+include_directories("${CMAKE_SOURCE_DIR}/ExternalLibraries/")
+
 # Dependency availability only; CCDB's SSL feature guards remain unchanged.
 option(CCDB_WINDOWS_OPENSSL "Build native OpenSSL 4.1.1 and its C++ smoke test" OFF)
 if(CCDB_WINDOWS_OPENSSL)
@@ -37,6 +39,9 @@ add_executable(ccdb
     ccdb/ccdb.get_connections.cpp ccdb/ccdb.get_log.cpp ccdb/ccdb.get_rules.cpp
     ccdb/ccdb.nload.cpp ccdb/ccdb.print_table.cpp ccdb/ccdb.continuous_table.cpp
     ccdb/backend_communication_bridge.cpp ${resource_sources})
+# Git for Windows may check out include/httplib.h as a plain symlink target.
+set_source_files_properties(misc/httplib_communication_bridge.cpp PROPERTIES
+    INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}/ExternalLibraries/cpp-httplib-0.72.0")
 target_include_directories(ccdb PRIVATE include "${CMAKE_CURRENT_BINARY_DIR}")
 target_compile_definitions(ccdb PRIVATE
     __WINDOWS_MSVC_BUILD__=1 NOMINMAX WIN32_LEAN_AND_MEAN

@@ -187,6 +187,7 @@ void backend_communication_bridge::update_from_logs(const std::string& info)
         if (const std::string log_location = mihomo_output_log_location.get();
             !log_location.empty())
         {
+#ifndef __WINDOWS_MSVC_BUILD__
             // 1. dirname of the path
             // 2. check if dir exists, if not we create them
             if (const std::string dirname = log_location.substr(0, log_location.find_last_of('/'));
@@ -200,6 +201,7 @@ void backend_communication_bridge::update_from_logs(const std::string& info)
                 (void)open(log_location.c_str(), O_CREAT | O_WRONLY | O_TRUNC, 0600);
             }
 
+#endif //__WINDOWS_MSVC_BUILD__
             const auto content = line.front() + ":" + type + " " + payload + "\n";
             Readline::blocked_append_file(log_location, content.c_str(), content.length());
         }

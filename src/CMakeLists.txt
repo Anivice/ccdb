@@ -31,6 +31,7 @@ endif()
 find_program(MAKE_EXECUTABLE NAMES make gmake REQUIRED)
 find_program(RECONFIGURE_EXECUTABLE NAMES autoreconf REQUIRED) # REQUIRED BY TAR
 include(ExternalProject)
+include_directories("${CMAKE_SOURCE_DIR}/ExternalLibraries/")
 
 set(MAKE_CC_EXEC "${CMAKE_C_COMPILER}")
 set(MAKE_CXX_EXEC "${CMAKE_CXX_COMPILER}")

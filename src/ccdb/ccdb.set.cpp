@@ -25,6 +25,8 @@
 # include "absl/strings/internal/str_format/extension.h"
 #else
 # include <Windows.h>
+# include <fcntl.h>
+# include <io.h>
 #endif //__WINDOWS_MSVC_BUILD__
 
 // --------------------------------------------- CCDB --------------------------------------------- //
