@@ -19,6 +19,10 @@
 //
 
 #ifndef __WINDOWS_MSVC_BUILD__
+#include <fcntl.h>
+#include <sys/stat.h>
+#endif
+#ifndef __WINDOWS_MSVC_BUILD__
 #include <sys/wait.h>
 #endif //__WINDOWS_MSVC_BUILD__
 #include <algorithm>
@@ -911,7 +915,7 @@ void ccdb::ccdb::init()
     commandMatches.emplace_back("get vecGroupProxy", [this](const auto &) { refresh_proxies(true); return true; });
     commandMatches.emplace_back("get version", [this](const auto &)
     {
-        std::cout << std::string(json::parse(backend_instance.get_version())["version"]) << std::endl;
+        std::cout << backend_instance.get_version() << std::endl;
         return true;
     });
     commandMatches.emplace_back("get filter", [this](const auto &) { get_filter(); return true; });
@@ -933,7 +937,7 @@ void ccdb::ccdb::init()
     });
 
     commandMatches.emplace_back("gc", [this](const auto &) {
-        print(backend_instance.generic_put("/debug/gc"));
+        print(backend_instance.collect_garbage());
         return true;
     });
 
@@ -949,19 +953,14 @@ void ccdb::ccdb::init()
 
     commandMatches.emplace_back("restart", [this](const auto &)
     {
-        const auto result = backend_instance.generic_post("/restart");
-        try {
-            print(std::string(json::parse(result)["status"]), "\n");
-        } catch (...) {
-            print(result, "\n");
-        }
+        print(backend_instance.restart(), "\n");
         return true;
     });
 
     commandMatches.emplace_back("flush", [this](const auto &)
     {
-        print("Flush fake-ip...",   backend_instance.generic_post("/cache/fakeip/flush"), "done.\n");
-        print("Flush DNS cache...", backend_instance.generic_post("/cache/dns/flush"),    "done.\n");
+        print("Flush fake-ip...",   backend_instance.flush_fake_ip(), "done.\n");
+        print("Flush DNS cache...", backend_instance.flush_dns(),    "done.\n");
         return true;
     });
 
@@ -1001,7 +1000,7 @@ void ccdb::ccdb::init()
     commandMatches.emplace_back("get memory info", [this](const auto &)
     {
         const auto usage = execute_and_no_interactive
-            ? backend_instance.backend_client_ref.memory_sample()
+            ? backend_instance.memory_sample()
             : backend_instance.current_memory_in_use_by_mihomo.load(std::memory_order_relaxed);
         std::cout << value_to_size(usage) << std::endl;
         return true;
@@ -1050,22 +1049,9 @@ void ccdb::ccdb::init()
     };
 }
 
-ccdb::ccdb::ccdb(const std::string &backend, const std::string &token, std::string latency_url_,
-    const std::string& dns, const std::string& qry)
-    : backend_instance(backend, token,
-    [this]->std::vector<std::vector<std::string>>
-    {
-        std::vector<std::vector<std::string>> ret;
-        {
-            std::lock_guard lock(logPullerNoFilter_mtx);
-            ret = { logPullerNoFilter.begin(), logPullerNoFilter.end() };
-        }
-        std::ranges::reverse(ret);
-        return ret;
-    }), latency_url(std::move(latency_url_))
+ccdb::ccdb::ccdb(const std::string &backend, const std::string &token, std::string latency_url_)
+    : backend_instance(backend, token), latency_url(std::move(latency_url_))
 {
-    backend_instance.g_resolve = dns;
-    backend_instance.g_how = qry;
     try
     {
 #ifndef __WINDOWS_MSVC_BUILD__
@@ -1151,17 +1137,7 @@ ccdb::ccdb::ccdb(const std::string &backend, const std::string &token, std::stri
 
 ccdb::ccdb::ccdb(const std::string &backend, const std::string &token, std::string latency_url_,
     const std::vector<std::string> &cmd)
-: backend_instance(backend, token,
-[this]->std::vector<std::vector<std::string>>
-{
-    std::vector<std::vector<std::string>> ret;
-    {
-        std::lock_guard lock(logPullerNoFilter_mtx);
-        ret = { logPullerNoFilter.begin(), logPullerNoFilter.end() };
-    }
-    std::ranges::reverse(ret);
-    return ret;
-}), latency_url(std::move(latency_url_))
+    : backend_instance(backend, token), latency_url(std::move(latency_url_))
 {
     try {
         execute_and_no_interactive = true;

@@ -173,7 +173,8 @@ set(CCDB_SRC_FILES
         misc/sort.cpp
         misc/json.cpp                   include/json.hpp
         misc/term_name.cpp              include/term_name.h
-        misc/mihomo.cpp                 include/mihomo.h
+        misc/httplib_communication_bridge.cpp
+        include/httplib_communication_bridge.h
         misc/pull_subinfo.cpp           include/pull_subinfo.h
 
         misc/upgrade.cpp
@@ -188,13 +189,12 @@ set(CCDB_SRC_FILES
         ccdb/ccdb.get_log.cpp
         ccdb/ccdb.set.cpp
         ccdb/ccdb.nload.cpp
-        ccdb/general_info_pulling.cpp   include/general_info_pulling.h
+        ccdb/backend_communication_bridge.cpp   include/backend_communication_bridge.h
         ccdb/ccdb.print_table.cpp       include/ccdb.h
         ccdb/ccdb.continuous_table.cpp
         ccdb/ccdb.get_rules.cpp
 
         versions.cpp                    include/versions.h
-        ccdb/ccdb.proxyView.cpp
         misc/utils.bin.cpp
 )
 

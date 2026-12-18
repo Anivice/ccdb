@@ -1,4 +1,4 @@
-// general_info_pulling.cpp
+// backend_communication_bridge.cpp
 //
 // Copyright 2026 Anivice Ives
 //
@@ -18,6 +18,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
 
+#ifndef __WINDOWS_MSVC_BUILD__
+#include <fcntl.h>
+#include <sys/stat.h>
+#endif
 #include <ctime>
 #include <iomanip>
 #include <sstream>
@@ -32,25 +36,27 @@
 #include <span>
 #include <vector>
 #include "print.h"
-#include "general_info_pulling.h"
+#include "backend_communication_bridge.h"
+#include "httplib_communication_bridge.h"
+#include <filesystem>
+#include <optional>
 #include "Readline.h"
+#include "json.hpp"
 #include "utils.h"
-#include "httplib.h"
 
+using json = nlohmann::json;
 
-general_info_pulling::general_info_pulling(const std::string& url, const std::string& token,
-    const std::function<std::vector < std::vector < std::string > >()> & get_buffered_logs_):
-backend_client(url, token), get_buffered_logs(get_buffered_logs_)
+backend_communication_bridge::backend_communication_bridge(std::string address, std::string token)
+    : address_(std::move(address)), token_(std::move(token))
 {
 }
 
-
-general_info_pulling::~general_info_pulling()
+backend_communication_bridge::~backend_communication_bridge()
 {
     stop_continuous_updates();
 }
 
-void general_info_pulling::update_from_traffic(const std::string& info)
+void backend_communication_bridge::update_from_traffic(const std::string& info)
 {
     try {
         json data = json::parse(info);
@@ -62,7 +68,7 @@ void general_info_pulling::update_from_traffic(const std::string& info)
 }
 
 
-void general_info_pulling::update_from_connections(const std::string& info)
+void backend_communication_bridge::update_from_connections(const std::string& info)
 {
     try {
 
@@ -127,9 +133,9 @@ void general_info_pulling::update_from_connections(const std::string& info)
                 const auto duration_in_milliseconds = std::chrono::duration_cast<std::chrono::milliseconds>(duration).count();
                 const auto uploaded_during_pull = conn.totalUploadedBytes - previous->second.totalUploadedBytes;
                 const auto download_during_pull = conn.totalDownloadedBytes - previous->second.totalDownloadedBytes;
-                const auto uploaded_bytes_per_second = duration_in_milliseconds == 0 ? 0 : 
+                const auto uploaded_bytes_per_second = duration_in_milliseconds == 0 ? 0 :
                     static_cast<long>(static_cast<double>(uploaded_during_pull) / (static_cast<double>(duration_in_milliseconds) / 1000));
-                const auto downloaded_bytes_per_second = duration_in_milliseconds == 0 ? 0 : 
+                const auto downloaded_bytes_per_second = duration_in_milliseconds == 0 ? 0 :
                     static_cast<long>(static_cast<double>(download_during_pull) / (static_cast<double>(duration_in_milliseconds) / 1000));
 
                 conn.uploadSpeed = uploaded_bytes_per_second;
@@ -162,7 +168,7 @@ static std::string get_checksum(const std::vector < std::string > & line)
     return res.str();
 }
 
-void general_info_pulling::update_from_logs(const std::string& info)
+void backend_communication_bridge::update_from_logs(const std::string& info)
 {
     try
     {
@@ -206,7 +212,7 @@ void general_info_pulling::update_from_logs(const std::string& info)
     }
 }
 
-void general_info_pulling::update_from_memory(const std::string& info)
+void backend_communication_bridge::update_from_memory(const std::string& info)
 {
     try
     {
@@ -217,7 +223,7 @@ void general_info_pulling::update_from_memory(const std::string& info)
 }
 
 
-void general_info_pulling::pull_continuous_updates()
+void backend_communication_bridge::pull_continuous_updates()
 {
     std::condition_variable_any wake;
     std::mutex wait_mutex;
@@ -251,10 +257,8 @@ void general_info_pulling::pull_continuous_updates()
 
     make_thread([&](const std::stop_token stop_token)
     {
-        backend_client.get_stream_info("/traffic",
-                    stop_token,
-                    this,
-                    &general_info_pulling::update_from_traffic);
+        backend(3).read_lines("/traffic",
+                    stop_token, [this](const std::string &line) { update_from_traffic(line); });
     }, "/traffic");
 
     // /connections puller
@@ -267,7 +271,7 @@ void general_info_pulling::pull_continuous_updates()
         while (keep_running()) {
             const auto before = std::chrono::steady_clock::now();
             try {
-                update_from_connections(generic_get("/connections", stop_token));
+                update_from_connections(backend().get("/connections", stop_token).expect(200));
             } catch (const std::exception& e) {
                 if (stop_token.stop_requested()) break;
                 nlohmann::json json = {
@@ -284,20 +288,16 @@ void general_info_pulling::pull_continuous_updates()
     // /logs puller
     make_thread([&](const std::stop_token stop_token)
     {
-        const auto configJSON = json::parse(generic_get("/configs", stop_token));
+        const auto configJSON = json::parse(backend().get("/configs", stop_token).expect(200));
         puller_logLevel.set(std::string(configJSON["log-level"]));
-        backend_client.get_stream_info("/logs?&level=" + puller_logLevel.get(),
-                                stop_token,
-                                this,
-                                &general_info_pulling::update_from_logs);
+        backend(3).read_lines("/logs?&level=" + puller_logLevel.get(),
+                                stop_token, [this](const std::string &line) { update_from_logs(line); });
     }, "/logs");
 
     make_thread([&](const std::stop_token stop_token)
     {
-        backend_client.get_stream_info("/memory",
-                    stop_token,
-                    this,
-                    &general_info_pulling::update_from_memory);
+        backend(3).read_lines("/memory",
+                    stop_token, [this](const std::string &line) { update_from_memory(line); });
     }, "/memory");
 
     while (keep_pull_continuous_updates.load() && !force_quit.load()) {
@@ -307,19 +307,19 @@ void general_info_pulling::pull_continuous_updates()
     workers.stop_and_join();
 }
 
-[[nodiscard]] std::vector < general_info_pulling::connection_t > general_info_pulling::get_active_connections()
+[[nodiscard]] std::vector < backend_communication_bridge::connection_t > backend_communication_bridge::get_active_connections()
 {
     std::lock_guard lock(connection_map_mutex);
     const auto copy = connection_map | std::views::values;
     return { copy.begin(), copy.end() };
 }
 
-[[nodiscard]] std::vector < std::vector < std::string > > general_info_pulling::get_logs()
+[[nodiscard]] std::vector < std::vector < std::string > > backend_communication_bridge::get_logs()
 {
     std::lock_guard lock(logs_mutex); return { logs.begin(), logs.end() };
 }
 
-[[nodiscard]] general_info_pulling::proxy_info_summary_t general_info_pulling::get_proxies_and_latencies_as_pair()
+[[nodiscard]] backend_communication_bridge::proxy_info_summary_t backend_communication_bridge::get_proxies_and_latencies_as_pair()
 {
     std::lock_guard<std::mutex> lock(proxy_list_mtx);
     auto _group = proxy_groups;
@@ -332,7 +332,7 @@ void general_info_pulling::pull_continuous_updates()
     return { _group, _lat };
 }
 
-void general_info_pulling::stop_continuous_updates()
+void backend_communication_bridge::stop_continuous_updates()
 {
     std::unique_lock lifecycle_lock(continuous_updates_mtx_);
     if (!keep_pull_continuous_updates.load()) return;
@@ -344,7 +344,7 @@ void general_info_pulling::stop_continuous_updates()
 
 }
 
-void general_info_pulling::start_continuous_updates()
+void backend_communication_bridge::start_continuous_updates()
 {
     std::unique_lock lifecycle_lock(continuous_updates_mtx_);
     if (
@@ -363,11 +363,11 @@ void general_info_pulling::start_continuous_updates()
 
 }
 
-nlohmann::json general_info_pulling::update_proxy_list()
+backend_communication_bridge::latency_history backend_communication_bridge::update_proxy_list(bool include_history)
 {
     const std::vector<std::string> ignored_proxies = { "COMPATIBLE", "PASS", "REJECT", "REJECT-DROP", "PASS-RULE" };
-    const std::string proxies = generic_get("/proxies");
-    nlohmann::json data;
+    const std::string proxies = backend().get("/proxies").expect(200);
+    latency_history history;
     try
     {
         std::lock_guard lock(proxy_list_mtx);
@@ -376,10 +376,22 @@ nlohmann::json general_info_pulling::update_proxy_list()
         proxy_list.clear();
 
         auto response = json::parse(proxies);
-        data = std::move(response.at("proxies"));
+        const auto &data = response.at("proxies");
         for (const auto & proxy : data)
         {
             std::string string_name(proxy["name"]);
+            if (include_history && proxy.contains("extra")) {
+                auto &records = history[string_name];
+                for (const auto &[url, entry] : proxy.at("extra").items()) {
+                    latency_record record{url, entry.value("alive", false), std::nullopt};
+                    if (entry.contains("history")) {
+                        auto &samples = record.samples.emplace();
+                        for (const auto &sample : entry.at("history"))
+                            samples.emplace_back(sample.at("time").get<std::string>(), sample.at("delay").get<int>());
+                    }
+                    records.push_back(std::move(record));
+                }
+            }
             if (std::ranges::find(ignored_proxies, string_name) != ignored_proxies.end()) {
                 // skip ignored words
                 continue;
@@ -415,10 +427,10 @@ nlohmann::json general_info_pulling::update_proxy_list()
     {
         ccdb::utils::print<ccdb::utils::is_error>("Cannot update proxy list: ", e.what(), "\n");
     }
-    return data;
+    return history;
 }
 
-void general_info_pulling::latency_test(const std::string & url, const int timeout)
+void backend_communication_bridge::latency_test(const std::string & url, const int timeout)
 {
     tsl::hopscotch_map < std::string, std::atomic_int * > proxy_latency_local;
     {
@@ -459,7 +471,7 @@ void general_info_pulling::latency_test(const std::string & url, const int timeo
             ccdb::utils::replace_all(proxy_, " ", "%20");
             try
             {
-                const std::string& result = generic_get("/proxies/" + proxy_ + "/delay?url=" + url_ +"&timeout=" + std::to_string(timeout));
+                const std::string& result = backend().get("/proxies/" + proxy_ + "/delay?url=" + url_ +"&timeout=" + std::to_string(timeout)).expect(200);
                 if (const json data = json::parse(result);data.contains("delay")) {
                     *ptr_ = data.at("delay");
                 } else {
@@ -497,22 +509,20 @@ void general_info_pulling::latency_test(const std::string & url, const int timeo
     thread_pool.join_all();
 }
 
-bool general_info_pulling::change_proxy_using_backend(const std::string & group_name, const std::string & proxy_name)
+bool backend_communication_bridge::change_proxy(const std::string &group, const std::string &proxy, bool refresh)
 {
-    if (!backend_client.change_proxy(group_name, proxy_name)) {
+    if (backend().put_json("/proxies/" + group, json{{"name", proxy}}.dump()).status != 204)
         return false;
-    }
-
-    update_proxy_list();
+    if (refresh) update_proxy_list();
     return true;
 }
 
-std::string general_info_pulling::get_current_mode() const
+std::string backend_communication_bridge::get_current_mode() const
 {
     std::string result = "[ERROR]";
     try
     {
-        const std::string configs = generic_get("/configs");
+        const std::string configs = get_config();
         json data = json::parse(configs);
         result = data["mode"];
     }
@@ -524,13 +534,12 @@ std::string general_info_pulling::get_current_mode() const
     return result;
 }
 
-bool general_info_pulling::modify_config_int(const std::string &entry, const uint64_t val) const
+bool backend_communication_bridge::modify_config_int(const std::string &entry, const uint64_t val) const
 {
-    const std::string json = "{\"" + entry + "\": " + std::to_string(val) +  "}";
-    return modify_config(json);
+    return modify_config(json{{entry, val}}.dump());
 }
 
-void general_info_pulling::get_memory_pprof(const std::string& name, std::vector<char>& profiles)
+void backend_communication_bridge::get_memory_pprof(const std::string& name, std::vector<char>& profiles)
 {
     int seconds = 15;
     std::string suffix, debug = "?debug=";
@@ -549,77 +558,198 @@ void general_info_pulling::get_memory_pprof(const std::string& name, std::vector
         debug += '1';
     }
 
-    httplib::Client http_cli(backend_client.backend_address_);
-    ccdb::utils::set_ssl_automatically(http_cli, backend_client.backend_address_);
-    http_cli.set_decompress(false);
-    http_cli.set_read_timeout(seconds + timeout_on_backend_ops_in_seconds, 0);
-    const httplib::Headers headers = {
-        {"Authorization", "Bearer " + backend_client.token_},
-    };
+    const auto body = backend(60 + seconds).get("/debug/pprof/" + name + debug + suffix).expect(200);
+    profiles.insert(profiles.end(), body.begin(), body.end());
+}
 
-    httplib::Result res;
-    auto resp = [&](const char *data, const size_t len)
+std::string backend_communication_bridge::get_config() const
+{
+    return backend().get("/configs").expect(200);
+}
+
+std::vector<backend_communication_bridge::rule> backend_communication_bridge::get_rules() const
+{
+    const auto data = json::parse(backend().get("/rules").expect(200));
+    std::vector<rule> rules;
+    for (const auto &entry : data.at("rules")) {
+        const auto &extra = entry.at("extra");
+        rules.push_back({entry.at("index"), entry.at("type"), entry.at("payload"), entry.at("proxy"),
+                         extra.at("disabled"), extra.at("hitCount"), extra.at("missCount")});
+    }
+    return rules;
+}
+
+std::vector<std::pair<std::string, std::string>> backend_communication_bridge::rule_providers() const
+{
+    const auto data = json::parse(backend().get("/providers/rules").expect(200));
+    std::vector<std::pair<std::string, std::string>> providers;
+    for (const auto &[name, provider] : data.at("providers").items())
+        providers.emplace_back(name, provider.value("updatedAt", ""));
+    return providers;
+}
+
+std::string backend_communication_bridge::get_version() const
+{
+    return json::parse(backend().get("/version").expect(200)).at("version").get<std::string>();
+}
+
+httplib_communication_bridge backend_communication_bridge::backend(int timeout_seconds) const
+{
+    // Polls and subscriptions must be independently cancellable.
+    return {address_, {.bearer_token = token_, .timeout_seconds = timeout_seconds}};
+}
+
+std::string backend_communication_bridge::handshake(const std::string &address, const std::string &token)
+{
+    httplib_communication_bridge client(address, {.bearer_token = token, .timeout_seconds = 60});
+    const auto greeting = json::parse(client.get("/").expect(200));
+    if (!greeting.contains("hello")) throw std::runtime_error("No backend hello");
+    return greeting.at("hello").get<std::string>();
+}
+
+bool backend_communication_bridge::modify_config(const std::string &body) const
+{
+    if (!json::accept(body)) throw std::invalid_argument("Invalid configuration JSON");
+    return backend().patch_json("/configs", body).status == 204;
+}
+
+bool backend_communication_bridge::change_proxy_mode(const std::string &mode) const
+{
+    return modify_config(json{{"mode", mode}}.dump());
+}
+
+bool backend_communication_bridge::set_log_level(const std::string &level) const
+{
+    return modify_config(json{{"log-level", level}}.dump());
+}
+
+std::string backend_communication_bridge::log_level() const
+{
+    return json::parse(get_config()).at("log-level").get<std::string>();
+}
+
+bool backend_communication_bridge::allow_lan(bool enabled) const
+{
+    return modify_config(json{{"allow-lan", enabled}}.dump());
+}
+
+bool backend_communication_bridge::close_all_connections() const
+{
+    return backend().remove("/connections").status == 204;
+}
+
+bool backend_communication_bridge::close_connection(const std::string &id) const
+{
+    return backend().remove("/connections/" + id).status == 204;
+}
+
+std::string backend_communication_bridge::collect_garbage() const
+{
+    return backend().put("/debug/gc").expect(204);
+}
+
+std::string backend_communication_bridge::restart() const
+{
+    auto body = backend().post("/restart").expect(204);
+    const auto result = json::parse(body, nullptr, false);
+    if (result.contains("status") && result["status"].is_string()) return result["status"].get<std::string>();
+    return body;
+}
+
+std::string backend_communication_bridge::flush_fake_ip() const
+{
+    return backend().post("/cache/fakeip/flush").expect(204);
+}
+
+std::string backend_communication_bridge::flush_dns() const
+{
+    return backend().post("/cache/dns/flush").expect(204);
+}
+
+std::string backend_communication_bridge::upgrade_geo() const
+{
+    return backend().post("/upgrade/geo").expect(204);
+}
+
+std::string backend_communication_bridge::upgrade_core(const std::string &channel) const
+{
+    const auto body = backend().post("/upgrade?channel=" + channel).expect(204);
+    if (body.find_first_not_of(" \r\n\t") == std::string::npos) return {};
+    const auto data = json::parse(body);
+    return data.at(data.contains("message") ? "message" : "status").get<std::string>();
+}
+
+void backend_communication_bridge::upgrade_provider(const std::string &name) const
+{
+    backend().put("/providers/rules/" + name).expect(204);
+}
+
+namespace {
+    // Preserve the command-line status line for successful mutations.
+    std::string mutation_result(httplib_communication_bridge::response result)
     {
-        profiles.resize(profiles.size() + len);
-        std::memcpy(profiles.data() + profiles.size() - len, data, len);
+        if (result.status != 204) return std::move(result).expect(204);
+        std::ostringstream out;
+        out << result;
+        return out.str();
+    }
+}
+
+std::string backend_communication_bridge::reload(const std::string &path) const
+{
+    const json body = {{"path", path}, {"payload", ""}};
+    return mutation_result(backend().put_json("/configs?force=true", body.dump()));
+}
+
+std::string backend_communication_bridge::store(const std::string &key, const std::string &data) const
+{
+    const json body = {{"data", ccdb::utils::base64::base64_encode(data)}};
+    return mutation_result(backend().put_json("/storage/" + key, body.dump()));
+}
+
+std::string backend_communication_bridge::retrieve(const std::string &key) const
+{
+    auto body = backend().get("/storage/" + key).expect(200);
+    const auto data = json::parse(body, nullptr, false);
+    if (data.contains("data") && data["data"].is_string())
+        return ccdb::utils::base64::base64_decode(data["data"].get<std::string>());
+    return body;
+}
+
+std::string backend_communication_bridge::erase(const std::string &key) const
+{
+    return mutation_result(backend().remove("/storage/" + key));
+}
+
+std::string backend_communication_bridge::set_rule_enabled(const tsl::hopscotch_map<int, bool> &enabled) const
+{
+    auto changes = json::object();
+    for (const auto &[index, value] : enabled) changes[std::to_string(index)] = !value;
+    return mutation_result(backend().patch_json("/rules/disable", changes.dump()));
+}
+
+uint64_t backend_communication_bridge::memory_sample() const
+{
+    std::string pending;
+    std::optional<uint64_t> usage;
+    backend(3).read_stream("/memory", {}, [&](const char *data, size_t size) {
+        pending.append(data, size);
+        for (auto end = pending.find('\n'); end != std::string::npos; end = pending.find('\n')) {
+            const auto line = pending.substr(0, end);
+            pending.erase(0, end + 1);
+            if (line.empty()) continue;
+            // Mihomo can send an initial zero before its first measurement.
+            const bool second = usage.has_value();
+            usage = nlohmann::json::parse(line).at("inuse").get<uint64_t>();
+            if (second || *usage != 0) {
+                pending.clear();
+                return false;
+            }
+        }
         return true;
-    };
-
-    if (!backend_client.token_.empty()) {
-        res = http_cli.Get("/debug/pprof/" + name + debug + suffix, headers, resp);
-    } else {
-        res = http_cli.Get("/debug/pprof/" + name + debug + suffix, resp);
-    }
-
-    if (!res) {
-        throw std::runtime_error(httplib::to_string(res.error()));
-    }
-}
-
-std::string general_info_pulling::get_config() const
-{
-    return generic_get("/configs");
-}
-
-std::string general_info_pulling::get_rules() const
-{
-    return generic_get("/rules");
-}
-
-std::string general_info_pulling::get_providerRules() const
-{
-    return generic_get("/providers/rules");
-}
-
-std::string general_info_pulling::generic_post(const std::string & tail) const
-{
-    const auto res = backend_client.generic_request<false>((mihomo::Method_pathOnly)&httplib::Client::Post, {}, tail);
-    if (res->status == 204) return res->body;
-    throw std::runtime_error(std::to_string(res->status) + ": " + res->body);
-}
-
-std::string general_info_pulling::generic_put(const std::string & tail) const
-{
-    const auto res = backend_client.generic_request<false>((mihomo::Method_pathOnly)&httplib::Client::Put, {}, tail);
-    if (res->status == 204) return res->body;
-    throw std::runtime_error(std::to_string(res->status) + ": " + res->body);
-}
-
-std::string general_info_pulling::generic_get(const std::string &tail, std::stop_token stop) const
-{
-    const auto res = backend_client.request_with_stop(stop, (mihomo::DownloadMethod_path_prgrs)&httplib::Client::Get, {}, tail);
-    if (res->status == 200) return res->body;
-    throw std::runtime_error(std::to_string(res->status) + ": " + res->body);
-}
-
-std::string general_info_pulling::generic_delete(const std::string &tail) const
-{
-    const auto res = backend_client.generic_request((mihomo::DownloadMethod_path_prgrs)&httplib::Client::Delete, {}, tail);
-    if (res->status == 204) return res->body;
-    throw std::runtime_error(std::to_string(res->status) + ": " + res->body);
-}
-
-std::string general_info_pulling::get_version() const
-{
-    return generic_get("/version");
+    });
+    if (!pending.empty())
+        return nlohmann::json::parse(pending).at("inuse").get<uint64_t>();
+    if (!usage) throw std::runtime_error("No memory sample received");
+    return *usage;
 }

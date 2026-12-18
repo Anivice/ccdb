@@ -1,4 +1,4 @@
-// general_info_pulling.h
+// backend_communication_bridge.h
 //
 // Copyright 2026 Anivice Ives
 //
@@ -18,8 +18,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
 
-#ifndef SRC_GENERAL_INFO_PULLING_H
-#define SRC_GENERAL_INFO_PULLING_H
+#ifndef SRC_BACKEND_COMMUNICATION_BRIDGE_H
+#define SRC_BACKEND_COMMUNICATION_BRIDGE_H
 
 #include <algorithm>
 #include <array>
@@ -36,6 +36,7 @@
 #include <deque>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <mutex>
 #include <span>
 #include <string>
@@ -44,14 +45,11 @@
 #include <unordered_set>
 #include <vector>
 #include "utils.h"
-#include "mihomo.h"
-#include "json.hpp"
 #include "tsl/hopscotch_map.h"
 
-using json = nlohmann::json;
+class httplib_communication_bridge;
 
 class broken_connection_this_force_quit : public std::exception { };
-
 
 template < class T >
 class ccdb_atomic_t {
@@ -68,12 +66,7 @@ public:
     ccdb_atomic_t & operator = (const T& val) { set(val); return *this; }
 };
 
-extern const char * client_hello;
-extern const char * switch_log_level;
-extern const char * log_content_sync;
-extern const char * generic_messages;
-
-class general_info_pulling
+class backend_communication_bridge
 {
 private:
     std::atomic < uint64_t > current_upload_speed { 0 };
@@ -84,12 +77,9 @@ private:
 public:
     std::atomic < bool > parse_chains = true;
     std::atomic < bool > force_quit = false;
-    std::atomic < bool > log_sync_refreshed = false;
     ccdb_atomic_t < std::string > puller_logLevel;
     ccdb_atomic_t < std::string > mihomo_output_log_location;
     std::atomic_int max_log_size = 4096;
-    ccdb_atomic_t < std::string > g_resolve;
-    ccdb_atomic_t < std::string > g_how;
 
     struct connection_t
     {
@@ -113,7 +103,7 @@ public:
             std::string raw_json;
         } metadata;
 
-        friend class general_info_pulling;
+        friend class backend_communication_bridge;
 
     private:
         std::chrono::high_resolution_clock::time_point timeLastPulled;
@@ -156,7 +146,9 @@ private:
         return (chains.empty() ? "" : chains.back());
     }
 
-    mihomo backend_client;
+    const std::string address_;
+    const std::string token_;
+    httplib_communication_bridge backend(int timeout_seconds = 60) const;
     std::atomic_bool keep_pull_continuous_updates { false };
     std::deque < std::vector < std::string > > logs;
     std::mutex logs_mutex;
@@ -179,21 +171,32 @@ private:
     void pull_continuous_updates(); // blocked
 
 public:
-    general_info_pulling(const std::string & url, const std::string& token,
-        const std::function<std::vector < std::vector < std::string > >()> &);
-    ~general_info_pulling();
-    const mihomo & backend_client_ref = backend_client;
+    backend_communication_bridge(std::string address, std::string token);
+    ~backend_communication_bridge();
+    static std::string handshake(const std::string &address, const std::string &token);
+    uint64_t memory_sample() const;
+    std::string collect_garbage() const;
+    std::string restart() const;
+    std::string flush_fake_ip() const;
+    std::string flush_dns() const;
+    std::string upgrade_geo() const;
+    std::string upgrade_core(const std::string &channel) const;
+    void upgrade_provider(const std::string &name) const;
+    std::string reload(const std::string &path) const;
+    std::string store(const std::string &key, const std::string &data) const;
+    std::string retrieve(const std::string &key) const;
+    std::string erase(const std::string &key) const;
+    std::string set_rule_enabled(const tsl::hopscotch_map<int, bool> &enabled) const;
+    std::string log_level() const;
+    bool set_log_level(const std::string &level) const;
+    bool allow_lan(bool enabled) const;
 
-
-protected:
-    // need continuous updates
+private:
     void update_from_traffic(const std::string& info);
     void update_from_connections(const std::string& info);
     void update_from_logs(const std::string& info);
     void update_from_memory(const std::string& info);
 
-
-    std::function<std::vector < std::vector < std::string > >()> get_buffered_logs;
 public:
     using proxy_info_summary_t = std::pair < decltype(proxy_groups), tsl::hopscotch_map < std::string /* proxy name */, int /* latency in ms */ > /* proxy_latency */ >;
     [[nodiscard]] uint64_t get_current_upload_speed() const { return current_upload_speed.load(); }
@@ -204,25 +207,33 @@ public:
     [[nodiscard]] std::vector < std::vector < std::string > > get_logs();
     [[nodiscard]] proxy_info_summary_t get_proxies_and_latencies_as_pair();
     [[nodiscard]] std::string get_config() const;
-    [[nodiscard]] std::string get_rules() const;
-    [[nodiscard]] std::string get_providerRules() const;
-    [[nodiscard]] std::string generic_post(const std::string & tail) const;
-    [[nodiscard]] std::string generic_put(const std::string & tail) const;
-    [[nodiscard]] std::string generic_get(const std::string & tail, std::stop_token stop = {}) const;
-    [[nodiscard]] std::string generic_delete(const std::string & tail) const;
+    struct rule {
+        int index;
+        std::string type, payload, proxy;
+        bool disabled;
+        uint64_t hits, misses;
+    };
+    struct latency_record {
+        std::string url;
+        bool alive;
+        std::optional<std::vector<std::pair<std::string, int>>> samples;
+    };
+    using latency_history = std::unordered_map<std::string, std::vector<latency_record>>;
+    [[nodiscard]] std::vector<rule> get_rules() const;
+    [[nodiscard]] std::vector<std::pair<std::string, std::string>> rule_providers() const;
     [[nodiscard]] std::string get_version() const;
     [[nodiscard]] std::string get_current_mode() const;
 
     void stop_continuous_updates();
     void start_continuous_updates();
 
-    nlohmann::json update_proxy_list();
+    latency_history update_proxy_list(bool include_history = false);
     void latency_test(const std::string & url = "https://www.google.com/generate_204", int timeout = 15000);
-    bool change_proxy_using_backend(const std::string & group_name, const std::string & proxy_name);
-    bool change_proxy_mode(const std::string & mode) const { return backend_client.change_proxy_mode(mode); }
-    bool close_all_connections() const { return backend_client.close_all_connections(); }
-    bool close_connection(const std::string & id) const { return backend_client.close_connection(id); }
-    bool modify_config(const std::string & json) const { return backend_client.change_config(json); }
+    bool change_proxy(const std::string &group, const std::string &proxy, bool refresh = true);
+    bool change_proxy_mode(const std::string &mode) const;
+    bool close_all_connections() const;
+    bool close_connection(const std::string &id) const;
+    bool modify_config(const std::string &json) const;
     bool modify_config_int(const std::string & entry, uint64_t val) const;
     void clearLogs() { std::lock_guard lock(logs_mutex); logs.clear(); }
 
@@ -231,4 +242,4 @@ public:
     void get_memory_pprof(const std::string & name, std::vector < char > & profiles);
 };
 
-#endif //SRC_GENERAL_INFO_PULLING_H
+#endif //SRC_BACKEND_COMMUNICATION_BRIDGE_H

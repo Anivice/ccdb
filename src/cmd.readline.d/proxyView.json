@@ -1,4 +1,0 @@
-{
-  "EnableIf": "Build Flags: Experimental Features",
-  "Description": "View proxy in a TUI"
-}

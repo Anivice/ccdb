@@ -37,36 +37,12 @@ void ccdb::ccdb::get_rules()
         auto refresh_rules = [&](std::vector<std::vector<std::string>> & table_vals,
             OverrideColorType & line_color_overrides)
         {
-            const auto json = backend_instance.get_rules();
-            const auto data = json::parse(json);
-            std::ranges::for_each(data, [&](const auto & entry)
-            {
-                for (const auto & rule : entry)
-                {
-                    const int index = rule["index"];
-                    const auto type = std::string(rule["type"]);
-                    const auto payload = std::string(rule["payload"]);
-                    const auto proxy = std::string(rule["proxy"]);
-                    const bool disabled = rule["extra"]["disabled"];
-                    const int hitCount = rule["extra"]["hitCount"];
-                    const int missCount = rule["extra"]["missCount"];
-                    if (disabled && !hide_disabled_rules) {
-                        line_color_overrides.emplace(index, disabled_rule_color);
-                    } else if (disabled) {
-                        continue;
-                    }
-                    table_vals.emplace_back(std::vector<std::string>{
-                        std::to_string(index), type, payload, proxy, (!disabled ? "Enabled" : "Disabled"),
-                         std::to_string(hitCount), std::to_string(missCount)
-                    });
-                }
-            });
-        };
-
-        auto request_backend_on_rules = [this](const std::string & json) {
-            backend_instance.backend_client_ref.generic_request(
-                (mihomo::UploadMethod_path_body_ct_prgrs)&httplib::Client::Patch, {},
-                "/rules/disable", json, "application/json");
+            for (const auto &rule : backend_instance.get_rules()) {
+                if (rule.disabled && hide_disabled_rules) continue;
+                if (rule.disabled) line_color_overrides.emplace(rule.index, disabled_rule_color);
+                table_vals.push_back({std::to_string(rule.index), rule.type, rule.payload, rule.proxy,
+                    rule.disabled ? "Disabled" : "Enabled", std::to_string(rule.hits), std::to_string(rule.misses)});
+            }
         };
 
         const std::vector table_titles = {
@@ -98,17 +74,17 @@ void ccdb::ccdb::get_rules()
                     "disableAllMissedRules",
                         [&](ArgsCopyScope, CommandVectorType, const session_compliment_data_t *)->std::string
                         {
-                            nlohmann::json json = json::parse("{}");
+                            tsl::hopscotch_map<int, bool> enabled;
                             for (const auto & rule : table_vals)
                             {
                                 if (const auto hit = convertToNumber<int>(rule[5]);
                                     hit == 0)
                                 {
-                                    json.emplace(std::pair<std::string, bool>{ rule.front(), true });
+                                    enabled.emplace(convertToNumber<int>(rule.front()), false);
                                 }
                             }
 
-                            request_backend_on_rules(json.dump());
+                            backend_instance.set_rule_enabled(enabled);
                             now = std::chrono::steady_clock::now() - std::chrono::seconds(10);
                             return {};
                         },
@@ -117,13 +93,13 @@ void ccdb::ccdb::get_rules()
                     "enableAllRules",
                         [&](ArgsCopyScope, CommandVectorType, const session_compliment_data_t *)->std::string
                         {
-                            nlohmann::json json = json::parse("{}");
+                            tsl::hopscotch_map<int, bool> enabled;
                             for (const auto & rule : line_color_overrides | std::views::keys)
                             {
-                                json.emplace(std::pair<std::string, bool>{ std::to_string(rule), false });
+                                enabled.emplace(rule, true);
                             }
 
-                            request_backend_on_rules(json.dump());
+                            backend_instance.set_rule_enabled(enabled);
                             now = std::chrono::steady_clock::now() - std::chrono::seconds(10);
                             return {};
                         },
@@ -160,16 +136,8 @@ void ccdb::ccdb::get_rules()
             [](const auto *) {},
             [&](const auto * frame)
             {
-                nlohmann::json json;
-                if (const auto it = line_color_overrides.find(convertToNumber<int>(frame->front()));
-                    it != line_color_overrides.end())
-                {
-                    json = { { frame->front(), false } };
-                } else {
-                    json = { { frame->front(), true } };
-                }
-
-                request_backend_on_rules(json.dump());
+                const auto index = convertToNumber<int>(frame->front());
+                backend_instance.set_rule_enabled({{index, line_color_overrides.contains(index)}});
                 now = std::chrono::steady_clock::now() - std::chrono::seconds(10);
             },
             [&]->StringScopeType {

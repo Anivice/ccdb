@@ -27,12 +27,19 @@
 #include <thread>
 #include <algorithm>
 #include <map>
+#include <list>
+#include <regex>
+#include <filesystem>
 #include <utility>
 #include "config.h"
-#include "general_info_pulling.h"
+#include "backend_communication_bridge.h"
 #include "tsl/hopscotch_map.h"
 #include "utils.h"
 #ifndef __WINDOWS_MSVC_BUILD__
+#include <poll.h>
+#include <sys/wait.h>
+#include <unistd.h>
+#include <csignal>
 #include "re2/re2.h"
 #endif //__WINDOWS_MSVC_BUILD__
 #ifndef __WINDOWS_MSVC_BUILD__
@@ -279,7 +286,7 @@ namespace ccdb
 
 #endif //__WINDOWS_MSVC_BUILD__
         // const bool experimental_features = utils::getenv("CCDB_ENABLE_EXPERIMENTAL_FEATURES") == "true";
-        general_info_pulling backend_instance; // backend instance
+        backend_communication_bridge backend_instance; // backend instance
 
         // get connections table: titles
         const std::array<std::string, 12> get_conn_titles = {
@@ -400,7 +407,7 @@ namespace ccdb
             std::vector < std::string > const & table_titles,
             std::vector < std::vector < std::string > > const & table_values);
 
-        bool is_connection_valid(const general_info_pulling::connection_t & conn);
+        bool is_connection_valid(const backend_communication_bridge::connection_t & conn);
 
         /// get proxy groups
         [[nodiscard]] std::vector<std::string> get_groups();
@@ -430,7 +437,7 @@ namespace ccdb
         void get_providerRules();
         void upgrade(const std::vector<std::string> & command_vector);
         void get_latencyHistory(std::vector<std::string> command_vector);
-        nlohmann::json refresh_proxies(bool show_vgroups = false);
+        backend_communication_bridge::latency_history refresh_proxies(bool show_vgroups = false, bool include_history = false);
         void set_mode(const std::vector<std::string> & command_vector) const;
         void __attribute_deprecated__ set_group(const std::vector<std::string> & command_vector);
         void set_vgroup(const std::vector<std::string> & command_vector);
@@ -604,7 +611,7 @@ namespace ccdb
         const bool ENABLE_CLEAR_ON_SHRINK = utils::getenv("ENABLE_CLEAR_ON_SHRINK") == "true";
 
     public:
-        ccdb(const std::string & backend, const std::string & token, std::string latency_url_, const std::string&, const std::string&);
+        ccdb(const std::string & backend, const std::string & token, std::string latency_url_);
         ccdb(const std::string & backend, const std::string & token, std::string latency_url_, const std::vector<std::string> & cmd);
 
     };

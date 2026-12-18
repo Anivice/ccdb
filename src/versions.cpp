@@ -8,7 +8,7 @@
 #include "readline/readline.h"
 #include "json.hpp"
 #include "print.h"
-#include "httplib.h"
+#include "httplib_communication_bridge.h"
 #include "absl/base/macros.h"
 #include "caches/cache.hpp"
 
@@ -22,7 +22,6 @@
     " TSL Map: TSL Hopscotch-Hashing Map v2.4.0\n" \
     "    UTF8: 4.1.1\n" \
     "    JSON: " CCDB_VERSION_TO_STRING(NLOHMANN_JSON_VERSION_MAJOR) "." CCDB_VERSION_TO_STRING(NLOHMANN_JSON_VERSION_MINOR) "." CCDB_VERSION_TO_STRING(NLOHMANN_JSON_VERSION_PATCH) "\n" \
-    " HTTPLIB: " CPPHTTPLIB_VERSION "\n" \
     "    ABSL: " CCDB_VERSION_TO_STRING(ABSL_LTS_RELEASE_VERSION) "." CCDB_VERSION_TO_STRING(ABSL_LTS_RELEASE_PATCH_LEVEL) "\n" \
     "     RE2: 2025-11-05" "\n" \
     "vpetrigo/caches: C++ Cache implementation v0.1.1\n"
@@ -52,7 +51,7 @@ version_string_::operator std::string()
 {
     if (version.empty()) {
         version = ccdb::utils::sprint("C++ Clash Dashboard Version ", CCDB_VERSION,
-        " (commit ", GIT_HASH, ", built on ", __DATE__, ")\n") + version_suffix
+        " (commit ", GIT_HASH, ", built on ", __DATE__, ")\n") + " HTTPLIB: " + httplib_communication_bridge::version() + "\n" + version_suffix
         + "\n";
 #ifdef CCDB_EMBED_TAR_VERSION
         version += tar_banner;

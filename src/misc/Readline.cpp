@@ -18,6 +18,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
 
+#include "json.hpp"
+#ifndef __WINDOWS_MSVC_BUILD__
+#include <fcntl.h>
+#include <sys/mman.h>
+#include <sys/stat.h>
+#endif
 #include <fstream>
 #include <sstream>
 #include <cstring>
@@ -216,11 +222,6 @@ namespace Readline
 
             if (container == "Build Flags")
             {
-                if (condition == "Experimental Features")
-                {
-                    return false;
-                }
-
                 if (condition == "Not AppImage Static Build")
                 {
 #ifdef APPIMAGE_BUILD

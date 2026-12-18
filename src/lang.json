@@ -1080,11 +1080,6 @@
     "zh_CN" : "更新后端"
   },
   {
-    "en"    : "Export the custom color scheme binary cache",
-    "en_US" : "Export the custom color scheme binary cache",
-    "zh_CN" : "导出配色方案着色器缓存为base94"
-  },
-  {
     "en"    : "Restart background continuous update workers",
     "en_US" : "Restart background continuous update workers",
     "zh_CN" : "重启数据拉取线程"
@@ -1253,16 +1248,6 @@
     "en"    : "Reload configuration",
     "en_US" : "Reload configuration",
     "zh_CN" : "重新刷新配置文件"
-  },
-  {
-    "en"    : "Send notification to all clients within the sync network",
-    "en_US" : "Send notification to all clients within the sync network",
-    "zh_CN" : "给所有在同步网络内的客户端发送消息"
-  },
-  {
-    "en"    : "Launch a chat window to talk to other clients within the network",
-    "en_US" : "Launch a chat window to talk to other clients within the network",
-    "zh_CN" : "开启聊天模式"
   },
   {
     "en"    : "Backend is ",

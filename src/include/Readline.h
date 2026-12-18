@@ -26,6 +26,7 @@
 #include <memory>
 #include <functional>
 #ifndef __WINDOWS_MSVC_BUILD__
+#include <poll.h>
 #include <unistd.h>
 #endif //__WINDOWS_MSVC_BUILD__
 #include <cerrno>

@@ -5,7 +5,7 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 add_subdirectory(ExternalLibraries/readline-win32)
 
 # Dependency availability only; CCDB's SSL feature guards remain unchanged.
-option(CCDB_WINDOWS_OPENSSL "Build native OpenSSL 4.0.3 and its C++ smoke test" OFF)
+option(CCDB_WINDOWS_OPENSSL "Build native OpenSSL 4.1.1 and its C++ smoke test" OFF)
 if(CCDB_WINDOWS_OPENSSL)
     enable_testing()
     add_subdirectory(ExternalLibraries/openssl-windows)
@@ -30,13 +30,13 @@ configure_file(windows/command.readline.h.in command.readline.h COPYONLY)
 
 add_executable(ccdb
     windows/main.cpp windows/platform.cpp windows/color.cpp
-    misc/Readline.cpp misc/config.cpp misc/args.cpp misc/mihomo.cpp
+    misc/Readline.cpp misc/config.cpp misc/args.cpp misc/httplib_communication_bridge.cpp
     misc/utils.string.cpp misc/utils.time.cpp misc/utils.bin.cpp misc/sort.cpp
     ccdb/ccdb.cpp ccdb/ccdb.misc.cpp ccdb/ccdb.input.cpp misc/upgrade.cpp
     ccdb/ccdb.get.cpp ccdb/ccdb.set.cpp
     ccdb/ccdb.get_connections.cpp ccdb/ccdb.get_log.cpp ccdb/ccdb.get_rules.cpp
     ccdb/ccdb.nload.cpp ccdb/ccdb.print_table.cpp ccdb/ccdb.continuous_table.cpp
-    ccdb/general_info_pulling.cpp ${resource_sources})
+    ccdb/backend_communication_bridge.cpp ${resource_sources})
 target_include_directories(ccdb PRIVATE include "${CMAKE_CURRENT_BINARY_DIR}")
 target_compile_definitions(ccdb PRIVATE
     __WINDOWS_MSVC_BUILD__=1 NOMINMAX WIN32_LEAN_AND_MEAN

@@ -18,6 +18,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
 
+#include "json.hpp"
+#include <set>
 #include <algorithm>
 #include <chrono>
 #include <utility>
@@ -286,20 +288,15 @@ void ccdb::ccdb::get_proxy()
 
 void ccdb::ccdb::get_providerRules()
 {
-    const auto json = backend_instance.get_providerRules();
     try
     {
-        const auto data = json::parse(json);
         const std::vector<std::string> table_titles = {
             sprint("Name"), sprint("Last Update Time"),
         };
 
         std::vector<std::vector<std::string>> table_vals;
-        for (const auto & providers = data["providers"];
-            const auto& [entry_name, provider] : providers.items())
-        {
-            table_vals.emplace_back(std::vector{entry_name, provider.value("updatedAt", "")});
-        }
+        for (const auto &[name, updated] : backend_instance.rule_providers())
+            table_vals.push_back({name, updated});
 
         simple_print_table(table_titles, table_vals);
     }
@@ -415,7 +412,7 @@ void ccdb::ccdb::upgrade(const std::vector<std::string>& command_vector)
     if (command_vector[1] == "geo")  {
         std::string result;
         try {
-            print(backend_instance.generic_post("/upgrade/geo"));
+            print(backend_instance.upgrade_geo());
         } catch (std::exception & e) {
             print(e.what(), "\n");
         }
@@ -423,29 +420,17 @@ void ccdb::ccdb::upgrade(const std::vector<std::string>& command_vector)
         try {
             std::string channel = "release";
             if (command_vector.size() == 3) channel = command_vector[2];
-            auto result = backend_instance.generic_post("/upgrade?channel=" + channel);
-            if (std::ranges::all_of(result, [](const auto & c){ return c == '\t' || c == ' ' || c == '\n'; })) {
-                result.clear();
-            }
-
-            if (!result.empty())
-            {
-                const auto json = json::parse(result);
-                const auto result_ = std::string(json.contains("message") ? json["message"] : json["status"]);
-                print(result_, "\n");
-            }
+            const auto result = backend_instance.upgrade_core(channel);
+            if (!result.empty()) print(result, "\n");
         } catch (std::exception & e) {
             print(e.what(), "\n");
         }
     } else if (command_vector[1] == "providerRules") {
         try {
-            const auto json = backend_instance.get_providerRules();
-            const auto data = json::parse(json);
-            for (const auto & providers = data["providers"];
-            const auto & [ entry_name, _ ] : providers.items())
+            for (const auto &[entry_name, updated] : backend_instance.rule_providers())
             {
                 utils::print("Upgrading ", entry_name, "... ", flush);
-                (void)backend_instance.generic_put("/providers/rules/" + entry_name);
+                backend_instance.upgrade_provider(entry_name);
                 print("done.\n");
             }
         } catch (std::exception & e) {
@@ -538,7 +523,7 @@ void ccdb::ccdb::upgrade(const std::vector<std::string>& command_vector)
 
 void ccdb::ccdb::get_latencyHistory(std::vector<std::string> command_vector)
 {
-    const auto proxies = refresh_proxies();
+    const auto proxies = refresh_proxies(false, true);
     command_vector.erase(command_vector.begin(), command_vector.begin() + 2); // first two elements are discarded
     if (command_vector.empty())
     {
@@ -570,33 +555,20 @@ void ccdb::ccdb::get_latencyHistory(std::vector<std::string> command_vector)
 
     for (auto & proxyName : command_vector)
     {
-        if (!proxies.contains(proxyName)) continue;
-        if (const auto &json = proxies.at(proxyName); json.contains("extra"))
+        if (const auto it = proxies.find(proxyName); it != proxies.end())
         {
             utils::print(color::color(0,0,5,5,5,5), proxyName, color::no_color(), "\n");
-            for (const auto & [ url, latency_history ] : json["extra"].items())
+            for (const auto &[url, alive, samples] : it->second)
             {
                 utils::print("  ", color::color(2,1,5), (color::is_no_color() ? "" :  "\033[04m"),
-                    url, color::no_color(), ", alive: ", latency_history["alive"], "\n");
-                if (latency_history.contains("history"))
+                    url, color::no_color(), ", alive: ", (alive ? "true" : "false"), "\n");
+                if (samples)
                 {
                     std::vector < std::pair < uint64_t, int > > latency_history_vec;
-                    for (const auto & history : latency_history["history"])
-                    {
-                        std::string time = history["time"];
-                        const int delay = history["delay"];
-                        utils::print("    ", replace_all(time, "\"", ""), ": ",
+                    for (const auto &[time, delay] : *samples) {
+                        utils::print("    ", time, ": ",
                             color_coding(delay), delay, color::no_color(), "\n");
-                        latency_history_vec.emplace_back(get_time(time), delay);
-                    }
-
-                    for (auto it = latency_history_vec.begin(); it != latency_history_vec.end();)
-                    {
-                        if (it->second == 0) {
-                            latency_history_vec.erase(it);
-                        } else {
-                            ++it;
-                        }
+                        if (delay != 0) latency_history_vec.emplace_back(get_time(time), delay);
                     }
 
                     const auto typical = latency_history_vec.empty() ? static_cast<double>(UINT64_MAX) : iqr_filtered_latency(latency_history_vec);
@@ -610,9 +582,9 @@ void ccdb::ccdb::get_latencyHistory(std::vector<std::string> command_vector)
     }
 }
 
-nlohmann::json ccdb::ccdb::refresh_proxies(const bool show_vgroups)
+backend_communication_bridge::latency_history ccdb::ccdb::refresh_proxies(bool show_vgroups, bool include_history)
 {
-    auto metadata = backend_instance.update_proxy_list();
+    auto metadata = backend_instance.update_proxy_list(include_history);
     update_providers();
     // Keep interactive IDs stable until the user asks for a new vector table.
     if (!show_vgroups && !index_to_proxy_name_list.empty()) return metadata;
@@ -707,7 +679,7 @@ void ccdb::ccdb::get_subinfo()
                                              status.exit_status == 0)
                                     {
                                         try {
-                                            json json = json::parse(status.fd_stdout);
+                                            auto json = nlohmann::json::parse(status.fd_stdout);
                                             ball.total_uploaded = json["total_uploaded"];
                                             ball.total_downloaded = json["total_downloaded"];
                                             ball.quota = json["quota"];

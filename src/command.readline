@@ -125,7 +125,6 @@
     < ccdbrc (Print an example version of the ~/.ccdbrc): [NONE] >,
     < [ALIAS]: [ALIAS_ARGUMENT...] >,
     < clearLogs (Clear logs in the cache): [NONE] >,
-    < exportColorScheme (%cmd.readline.d/exportColorScheme.json%): [NONE] >,
     < restartContinuousUpdates (Restart background continuous update workers): [NONE] >,
     < upgrade (Upgrade backend):
         < core (Upgrade core): release, alpha >,
@@ -136,8 +135,6 @@
     < restart (Restart backend): [NONE] >,
     < flush (Flush fake-ip cache): [NONE] >,
     < reload (Reload configuration): [NONE] >, # reload configuration, can be provided by `reload [PATH]`
-    # < chat (%cmd.readline.d/chat.json%): [NONE] >,
-    < proxyView (%cmd.readline.d/proxyView.json%): [NONE] >,
     < gc (Perform garbage collection for backend): [NONE] >,
     < storage (Backend storage): store (store data), retrieve (retrieve data), delete (delete data) >, # 1> store #name
     < setRuleAffinity (Enable or disable a rule): [NONE] >, # changeRuleAffinity 1,enable 2,disable 4-10,disable

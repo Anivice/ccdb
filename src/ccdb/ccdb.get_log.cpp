@@ -240,6 +240,5 @@ void ccdb::ccdb::get_log()
 
 void ccdb::ccdb::get_logLevel() const
 {
-    const auto json = json::parse(this->backend_instance.get_config());
-    std::cout << static_cast<std::string>(json["log-level"]) << std::endl;
+    std::cout << backend_instance.log_level() << std::endl;
 }

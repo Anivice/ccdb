@@ -33,7 +33,7 @@
 #include <cxxabi.h>
 #include <filesystem>
 #include "ccdb.h"
-#include "general_info_pulling.h"
+#include "backend_communication_bridge.h"
 #include "print.h"
 #include "args.h"
 #include "utils.h"
@@ -42,7 +42,6 @@
 #include "Readline.h"
 #include "versions.h"
 #include "default_color_scheme.h"
-#include "json.hpp"
 
 #ifndef __STATIC_MUSL__
 extern unsigned char debugInfo[] ;
@@ -294,39 +293,7 @@ namespace
     std::string testBackend(const std::string & backend, const std::string & token)
     {
         try {
-            httplib::Client http_cli(backend);
-            utils::set_ssl_automatically(http_cli, backend);
-            http_cli.set_decompress(false);
-            http_cli.set_read_timeout(timeout_on_backend_ops_in_seconds, 0);
-            const httplib::Headers headers = {
-                {"Authorization", "Bearer " + token},
-            };
-
-            std::string buffer;
-            httplib::Result res;
-            auto resp = [&](const char *data, const size_t len)
-            {
-                buffer.append(data, len);
-                return true;
-            };
-
-            if (!token.empty()) {
-                res = http_cli.Get("/", headers, resp);
-            } else {
-                res = http_cli.Get("/", resp);
-            }
-
-            if (!res) {
-                throw std::runtime_error(httplib::to_string(res.error()));
-            }
-
-            const auto json = json::parse(buffer);
-            if (json.contains("hello")) {
-                const auto & mihomo = std::string(json["hello"]); // check for correctness
-                return mihomo;
-            }
-
-            throw std::runtime_error("No backend hello");
+            return backend_communication_bridge::handshake(backend, token);
         } catch (std::exception & e) {
             std::cerr << e.what() << std::endl;
             return {};
@@ -559,7 +526,7 @@ main
         if (parsed.contains("execute")) {
             ccdb::ccdb ccdb(backend, token, latency_url, utils::split_via_history(parsed.at("execute")));
         } else {
-                ccdb::ccdb ccdb(backend, token, latency_url, "", "");
+            ccdb::ccdb ccdb(backend, token, latency_url);
         }
     }
     catch (std::exception &e)

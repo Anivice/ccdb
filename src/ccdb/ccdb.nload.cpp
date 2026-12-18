@@ -866,12 +866,12 @@ void ccdb::ccdb::nload(const std::vector<std::string> & vec)
                     static_cast<double>(download_total), std::memory_order_relaxed);
             }
 
-            std::erase_if(conn, [&](const general_info_pulling::connection_t & conn_)->bool {
+            std::erase_if(conn, [&](const backend_communication_bridge::connection_t & conn_)->bool {
                 return !is_connection_valid(conn_);
             });
 
-            std::ranges::sort(conn, [](const general_info_pulling::connection_t & a,
-                const general_info_pulling::connection_t & b)->bool
+            std::ranges::sort(conn, [](const backend_communication_bridge::connection_t & a,
+                const backend_communication_bridge::connection_t & b)->bool
             {
                 const uint64_t a_low = a.downloadSpeed + a.uploadSpeed;
                 const uint64_t b_low = b.downloadSpeed + b.uploadSpeed;
@@ -888,7 +888,7 @@ void ccdb::ccdb::nload(const std::vector<std::string> & vec)
             int max_host_len = 0;
             int max_upload_len = 0;
             int max_download_len = 0;
-            std::ranges::for_each(conn, [&](general_info_pulling::connection_t & c)
+            std::ranges::for_each(conn, [&](backend_communication_bridge::connection_t & c)
             {
 
                 c.host = c.processName.empty() ? c.host : (c.host + " (" + c.processName + ")");
@@ -914,7 +914,7 @@ void ccdb::ccdb::nload(const std::vector<std::string> & vec)
 
             std::vector<std::string> conn_str;
             conn_str.reserve(conn.size());
-            std::ranges::for_each(conn, [&](const general_info_pulling::connection_t & c)
+            std::ranges::for_each(conn, [&](const backend_communication_bridge::connection_t & c)
             {
                 const std::string padding(max_host_len - UnicodeDisplayWidth::get_width(c.host), ' ');
                 const std::string padding2(max_download_len -UnicodeDisplayWidth::get_width(c.destination), ' ');

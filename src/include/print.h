@@ -27,7 +27,7 @@
 #include <atomic>
 #include <type_traits>
 #include "utils.h"
-#include "httplib.h"
+#include <iomanip>
 
 namespace ccdb::utils
 {
@@ -90,20 +90,6 @@ namespace ccdb::utils
             oss << v << (++i < Ssize ? ", " : "");
         }
         oss << "]";
-    }
-
-    inline void _sprint(const httplib::Result& val, std::ostream & oss)
-    {
-        oss << val->status;
-        bool endl = true;
-        if (!val->body.empty()) {
-            oss << ": " << val->body;
-            endl = val->body.back() != '\n';
-        }
-
-        if (endl) {
-            oss << "\n";
-        }
     }
 
     inline struct flush_t {} flush;

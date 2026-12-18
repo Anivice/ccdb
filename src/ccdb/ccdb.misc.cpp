@@ -18,6 +18,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
 
+#include "json.hpp"
 #include <chrono>
 #include <thread>
 #include <utility>
@@ -77,7 +78,7 @@ void ccdb::ccdb::pager(const std::string &str, const bool, bool)
 #endif //__WINDOWS_MSVC_BUILD__
 
 
-bool ccdb::ccdb::is_connection_valid(const general_info_pulling::connection_t &conn)
+bool ccdb::ccdb::is_connection_valid(const backend_communication_bridge::connection_t &conn)
 {
     try {
         bool result = false;

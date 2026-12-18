@@ -48,16 +48,12 @@ int main(int argc, char** argv)
             } else throw std::invalid_argument("Unknown option: " + arg);
         }
         if (backend.empty()) throw std::invalid_argument("Specify the Mihomo controller with --url.");
-        mihomo client(backend, token);
-        const auto response = client.generic_request(
-            static_cast<mihomo::DownloadMethod_path_prgrs>(&httplib::Client::Get), {}, "/");
-        if (response->status != 200 || !nlohmann::json::parse(response->body).contains("hello"))
-            throw std::runtime_error("Controller handshake failed (HTTP " + std::to_string(response->status) + ").");
+        backend_communication_bridge::handshake(backend, token);
         if (!quiet) std::cerr << "CCDB " CCDB_VERSION " connected to " << backend << '\n';
         if (execute) {
             ccdb::ccdb app(backend, token, latency_url, utils::split_via_history(command));
         } else {
-            ccdb::ccdb app(backend, token, latency_url, "", "");
+            ccdb::ccdb app(backend, token, latency_url);
         }
         return 0;
     } catch (const std::exception& e) {

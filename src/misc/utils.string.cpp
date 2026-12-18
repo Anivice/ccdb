@@ -154,49 +154,6 @@ bool ccdb::utils::parse_proxy(const std::string& url, std::string& host, int & p
     return true;
 }
 
-void ccdb::utils::set_ssl_automatically(httplib::Client & client, const std::string & url)
-{
-    std::string scheme;
-    if (std::string host, path;
-        !parse_url(url, scheme, host, path))
-    {
-        throw std::invalid_argument("Invalid URL");
-    }
-
-    if (scheme == "https" && getenv("DISABLE_SERVER_CERTIFICATE_VERIFICATION") == "true") {
-        client.enable_server_certificate_verification(false);
-    } else {
-#ifndef __WINDOWS_MSVC_BUILD__
-        std::vector ca_paths = {
-            getenv("SSL_CERTIFICATE"),
-            // possible system CA certificate locations
-            getenv("PREFIX") + "/etc/ssl/certs/ca-certificates.crt",
-            getenv("PREFIX") + "/etc/ssl/certs/ca-bundle.trust.crt",
-            getenv("PREFIX") + "/etc/ssl/cert.pem",
-            getenv("PREFIX") + "/etc/tls/cert.pem",
-            getenv("PREFIX") + "/etc/pki/ca-trust/extracted/openssl/ca-bundle.trust.crt",
-            getenv("PREFIX") + "/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem",
-        };
-
-        (void)std::ranges::any_of(ca_paths, [&](const std::string& ca_path)->bool
-        {
-            if (!ca_path.empty() && std::filesystem::exists(ca_path))
-            {
-                client.set_ca_cert_path(ca_path);
-#endif //__WINDOWS_MSVC_BUILD__
-                client.enable_server_certificate_verification(true);
-#ifndef __WINDOWS_MSVC_BUILD__
-                return true;
-            }
-
-            return false;
-        });
-#endif //__WINDOWS_MSVC_BUILD__
-    }
-}
-
-
-
 std::string ccdb::utils::unpack_string(const unsigned char str[], const unsigned int len)
 {
     std::vector<uint8_t> data(len);

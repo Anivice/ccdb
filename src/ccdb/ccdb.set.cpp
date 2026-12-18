@@ -46,7 +46,7 @@ void ccdb::ccdb::set_group(const std::vector<std::string> & command_vector)
 {
     const std::string & group = command_vector[2], & proxy = command_vector[3];
     print("Changing `", group, "` proxy endpoint to `", proxy, "`\n");
-    if (!backend_instance.change_proxy_using_backend(group, proxy))
+    if (!backend_instance.change_proxy(group, proxy))
     {
         print<is_error>("Failed to change proxy endpoint to `", proxy, "`\n");
         if (execute_and_no_interactive) throw std::runtime_error("");
@@ -83,9 +83,7 @@ void ccdb::ccdb::set_vgroup(const std::vector<std::string> & command_vector)
         const auto & proxy_name = index_to_proxy_name_list.at(proxy_vec);
         print("Changing `", group_name, "` proxy endpoint to `", proxy_name, "`\n");
         // Only a persistent session needs the refreshed selection after a PUT.
-        const bool changed = execute_and_no_interactive
-            ? backend_instance.backend_client_ref.change_proxy(group_name, proxy_name)
-            : backend_instance.change_proxy_using_backend(group_name, proxy_name);
+        const bool changed = backend_instance.change_proxy(group_name, proxy_name, !execute_and_no_interactive);
         if (!changed)
         {
             print<is_error>("Failed to change proxy endpoint to `", proxy_name, "`\n");
@@ -108,10 +106,10 @@ void ccdb::ccdb::set_allowlan(const std::vector<std::string> &command_vector) co
 {
     bool result = true;
     if (command_vector[2] == "on") {
-        result = backend_instance.modify_config(R"({ "allow-lan": true })");
+        result = backend_instance.allow_lan(true);
     }
     else if (command_vector[2] == "off") {
-        result = backend_instance.modify_config(R"({ "allow-lan": false })");
+        result = backend_instance.allow_lan(false);
     }
     else {
         print<is_error>("Invalid option for parser `", command_vector[2], "`\n");
@@ -126,7 +124,7 @@ void ccdb::ccdb::set_allowlan(const std::vector<std::string> &command_vector) co
 
 void ccdb::ccdb::set_log_level(const std::vector<std::string> &command_vector)
 {
-    if (!backend_instance.modify_config(R"({ "log-level": ")" + command_vector[2] + R"(" })")) {
+    if (!backend_instance.set_log_level(command_vector[2])) {
         print<is_error>("Failed to modify config\n");
         if (execute_and_no_interactive) throw std::runtime_error("");
     }
@@ -257,7 +255,6 @@ void ccdb::ccdb::apply() const
             json += buff;
         }
 
-        (void)nlohmann::json::parse(json); // verify JSON
         if (!backend_instance.modify_config(json)) {
             throw std::runtime_error(sprint("Backend rejected"));
         }
@@ -271,26 +268,7 @@ void ccdb::ccdb::apply() const
 
 void ccdb::ccdb::reload(const std::vector<std::string> & cmd) const
 {
-    // reload current config
-    /*
-    curl -X PUT 'http://127.0.0.1:9090/configs?force=true' \
-          -H 'Authorization: Bearer your-secret' \
-          -H 'Content-Type: application/json' \
-          -d '{"path":"","payload":""}'
-     */
-    const nlohmann::json body = {
-        {"path", cmd.size() == 2 ? cmd[1] : ""},
-        {"payload", ""}
-    };
-
-    if (const auto res = backend_instance.backend_client_ref.generic_request(
-        (mihomo::UploadMethod_path_body_ct_prgrs)&httplib::Client::Put, {},
-            "/configs?force=true", body.dump(), "application/json"); res->status != 204)
-    {
-        print<is_error>(res);
-    } else {
-        print(res);
-    }
+    print(backend_instance.reload(cmd.size() == 2 ? cmd[1] : ""));
 }
 
 static tsl::hopscotch_map<int, bool> affinity(const std::vector<std::string> & cmd)
@@ -358,20 +336,7 @@ static tsl::hopscotch_map<int, bool> affinity(const std::vector<std::string> & c
 
 void ccdb::ccdb::changeRuleAffinity(const std::vector<std::string> & cmd)
 {
-    const auto affinity_list = affinity(cmd);
-    nlohmann::json json = json::parse("{}");
-    for (const auto & [index, enabled] : affinity_list) {
-        json.emplace(std::pair<std::string, bool>{std::to_string(index), !enabled});
-    }
-    const auto json_dump = json.dump();
-    if (const auto res = backend_instance.backend_client_ref.generic_request((mihomo::UploadMethod_path_body_ct_prgrs)&httplib::Client::Patch, {},
-        "/rules/disable", json_dump, "application/json"); !res || res->status != 204)
-    {
-        print<is_error>("Change affinity failed\n");
-    }
-    else {
-        print(res);
-    }
+    print(backend_instance.set_rule_enabled(affinity(cmd)));
 }
 
 void ccdb::ccdb::storage(const std::vector<std::string> & cmd)
@@ -412,20 +377,8 @@ void ccdb::ccdb::storage(const std::vector<std::string> & cmd)
             if (inited) SetConsoleMode(h, backup);
 #endif //__WINDOWS_MSVC_BUILD__
 
-            const auto b64 = base64::base64_encode(body);
-            const nlohmann::json json = {
-                {"data", b64}
-            };
-
             try {
-                if (const auto res = backend_instance.backend_client_ref.generic_request(
-                    (mihomo::UploadMethod_path_body_ct_prgrs)&httplib::Client::Put, {},
-                        "/storage/" + cmd[2], json.dump(), "application/json"); res->status != 204)
-                {
-                    print<is_error>(res);
-                } else {
-                    print(res);
-                }
+                print(backend_instance.store(cmd[2], body));
             } catch (std::exception & e) {
                 print<is_error>(e.what(), "\n");
             }
@@ -434,37 +387,20 @@ void ccdb::ccdb::storage(const std::vector<std::string> & cmd)
         }
         else if (cmd[1] == "retrieve")
         {
-            const auto content = backend_instance.generic_get("/storage/" + cmd[2]);
-            try {
-                if (const nlohmann::json json = nlohmann::json::parse(content);
-                    json.contains("data") && json["data"].is_string())
-                {
-                    const std::string data = base64::base64_decode(json["data"].get<std::string>());
-#ifndef __WINDOWS_MSVC_BUILD__
-                    std::cout.write(data.c_str(), static_cast<std::streamsize>(data.size()));
-#else
-                    //utils::print<utils::is_error>(utils::sha256sum(data), "\n");
-                    (void)_setmode(_fileno(stdout), _O_BINARY);
-                    (void)_write(STDOUT_FILENO, data.data(), data.size());
-                    (void)_setmode(_fileno(stdout), _O_TEXT);
-#endif //__WINDOWS_MSVC_BUILD__
-                    return;
-                }
-            } catch (std::exception &) { }
-
-            std::cout.write(content.c_str(), static_cast<std::streamsize>(content.size()));
+            const auto data = backend_instance.retrieve(cmd[2]);
+#ifdef __WINDOWS_MSVC_BUILD__
+            (void)_setmode(_fileno(stdout), _O_BINARY);
+#endif
+            std::cout.write(data.data(), static_cast<std::streamsize>(data.size()));
+#ifdef __WINDOWS_MSVC_BUILD__
+            std::cout.flush();
+            (void)_setmode(_fileno(stdout), _O_TEXT);
+#endif
             return;
         }
         else if (cmd[1] == "delete")
         {
-            if (const auto res = backend_instance.backend_client_ref.generic_request(
-                (mihomo::DownloadMethod_path_prgrs)&httplib::Client::Delete, {},
-                "/storage/" + cmd[2]); res->status != 204)
-            {
-                print<is_error>(res);
-            } else {
-                print(res);
-            }
+            print(backend_instance.erase(cmd[2]));
             return;
         }
     }

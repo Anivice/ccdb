@@ -18,6 +18,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
 
+#include "json.hpp"
 #include <algorithm>
 #include "ccdb.h"
 
@@ -239,7 +240,7 @@ std::pair<int, std::string> ccdb::ccdb::continuous_table_state_t::external_banne
         exec_command2("/bin/sh", "", "-c", banner_command); !status)
     {
         try {
-            if (const auto json = json::parse(fs_stdout); json.contains("banner_lines")) {
+            if (const auto json = nlohmann::json::parse(fs_stdout); json.contains("banner_lines")) {
                 return { json["banner_lines"].get<int>(), json["banner"].get<std::string>() };
             }
         } catch (...) { }

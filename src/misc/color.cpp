@@ -23,12 +23,13 @@
 #include <ranges>
 #include <string>
 #include <algorithm>
+#include <fcntl.h>
+#include <sys/mman.h>
 #include <sys/stat.h>
 #include <unistd.h>
 #include <array>
 #include <numbers>
 #include "colors.h"
-#include "general_info_pulling.h"
 #include "print.h"
 #include "utils.h"
 #include "json.hpp"
@@ -269,7 +270,7 @@ namespace sim
                             customized_color_command_calc,
                             "", R"({ "offset": -1, "precision": 0 })");
                         if (status.exit_status == 0) {
-                            const auto json = json::parse(status.fd_stdout);
+                            const auto json = nlohmann::json::parse(status.fd_stdout);
                             const auto End_ = static_cast<Num>(json["End"]);
                             const auto Begin_ = static_cast<Num>(json["Begin"]);
                             begin = Begin_;
@@ -291,7 +292,7 @@ namespace sim
 
                     try
                     {
-                        const auto json = json::parse(status.fd_stdout);
+                        const auto json = nlohmann::json::parse(status.fd_stdout);
                         const NumPack_t ret {
                             .R = static_cast<Num>(json["R"]),
                             .G = static_cast<Num>(json["G"]),
@@ -612,28 +613,6 @@ static std::string bgcolor(int r, int g, int b)
            std::to_string(r) + ";" +
            std::to_string(g) + ";" +
            std::to_string(b) + "m";
-}
-
-void ccdb::color::export_color_scheme()
-{
-    if (local_color_cache.empty()) sim::simulation_rainbow(sim::Begin + sim::Span / 2);
-    if (!local_color_cache.empty())
-    {
-        const auto size = static_cast<uint64_t>(local_color_cache.size());
-        constexpr uint64_t NumSize = sizeof(sim::Num);
-        constexpr uint64_t NumPackSize = sizeof(sim::NumPack_t);
-        std::stringstream out;
-        out << NumSize << " " << NumPackSize << " " << size << std::endl;
-        std::ranges::for_each(local_color_cache, [&out](const std::pair <sim::Num, sim::NumPack_t> & p)
-        {
-            const auto & [num, pack] = p;
-            out << std::fixed << std::setprecision(256) << num << " " << pack.R << " " << pack.G << " " << pack.B << std::endl;
-        });
-        const auto str = out.str();
-        const std::vector<uint8_t> color_scheme { str.data(), str.data() + str.size() };
-        const auto compressed_scheme = utils::compress(color_scheme);
-        utils::exportBinary(compressed_scheme, std::cout);
-    }
 }
 
 bool ccdb::color::is_no_color() noexcept

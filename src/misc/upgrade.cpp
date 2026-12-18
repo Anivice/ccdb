@@ -1,5 +1,6 @@
 #ifndef APPIMAGE_BUILD
-#include "httplib.h"
+#include "httplib_communication_bridge.h"
+#include <cmath>
 #include "utils.h"
 #include "print.h"
 #include "json.hpp"
@@ -45,16 +46,16 @@ static constexpr int strcmp_constexpr(const char* s1, const char* s2)
 static constexpr const char * ArchName = getBuild();
 static_assert(strcmp_constexpr(ArchName, "UNKNOWN") != 0, "Unknown arch");
 
-using header_type = std::vector < std::pair < std::string, std::string > >;
+using http = httplib_communication_bridge;
 
 namespace
 {
     constexpr uint64_t download_slice_size = 1024 * 1024;
 
-    httplib::Result download_slice(
-        httplib::Client & client,
+    http::response download_slice(
+        http & client,
         const std::string & path,
-        httplib::Headers headers,
+        http::headers headers,
         const uint64_t offset,
         const uint64_t total,
         std::string & cache,
@@ -74,20 +75,20 @@ namespace
             cache.clear();
             uint64_t expected = 0;
             int status = 0;
-            httplib::Result result;
+            std::string error = "Incomplete slice";
             try
             {
-                result = client.Get(path, headers, [&](const httplib::Response & response)
+                auto result = client.get(path, headers, [&](const http::response & response)
                 {
                     if (cancelled) return false;
                     status = response.status;
-                    const auto encoding = response.get_header_value("Content-Encoding");
+                    const auto encoding = response.header("Content-Encoding");
                     if (!encoding.empty() && encoding != "identity") {
                         throw std::runtime_error("Unexpected Content-Encoding in download");
                     }
                     if (status == 206)
                     {
-                        const auto range = response.get_header_value("Content-Range");
+                        const auto range = response.header("Content-Range");
                         const auto slash = range.find('/');
                         if (slash == std::string::npos) throw std::runtime_error("Missing Content-Range total");
                         const auto response_total = ccdb::utils::convertToNumber<uint64_t>(
@@ -102,8 +103,8 @@ namespace
                             throw std::runtime_error("Unexpected Content-Range: " + range);
                         }
                         expected = response_end - offset + 1;
-                        if (response.has_header("Content-Length")
-                            && response.get_header_value_u64("Content-Length") != expected) {
+                        if (response.fields.contains("Content-Length")
+                            && ccdb::utils::convertToNumber<uint64_t>(response.header("Content-Length")) != expected) {
                             throw std::runtime_error("Unexpected slice Content-Length");
                         }
                         if (total == 0) overall_size = response_total;
@@ -111,12 +112,12 @@ namespace
                     }
                     // Only the initial request may fall back to a full response or redirect.
                     if (total == 0 && (status == 200 || status == 302)) {
-                        overall_size = response.has_header("Content-Length")
-                            ? response.get_header_value_u64("Content-Length") : 0;
+                        overall_size = response.fields.contains("Content-Length")
+                            ? ccdb::utils::convertToNumber<uint64_t>(response.header("Content-Length")) : 0;
                         return true;
                     }
                     if (total == 0 && status == 416
-                        && response.get_header_value("Content-Range") == "bytes */0") {
+                        && response.header("Content-Range") == "bytes */0") {
                         overall_size = 0;
                         return true;
                     }
@@ -132,7 +133,10 @@ namespace
                     progress.fetch_add(length, std::memory_order_relaxed);
                     return true;
                 });
-                if (result && (status != 206 || cache.size() == expected)) return result;
+                if (status != 206 || cache.size() == expected) return result;
+            }
+            catch (const http::transport_error &e) {
+                error = e.what();
             }
             catch (...) {
                 progress.fetch_sub(cache.size(), std::memory_order_relaxed);
@@ -143,7 +147,6 @@ namespace
             progress.fetch_sub(cache.size(), std::memory_order_relaxed);
             cache.clear();
             if (cancelled) break;
-            const auto error = result ? "Incomplete slice" : httplib::to_string(result.error());
             if (attempt + 1 == max_attempts) {
                 throw std::runtime_error("Download failed at byte " + std::to_string(offset) + ": " + error);
             }
@@ -153,10 +156,10 @@ namespace
         throw std::runtime_error("Download cancelled");
     }
 
-    httplib::Result download_batch(
-        std::vector<std::unique_ptr<httplib::Client>> & clients,
+    http::response download_batch(
+        std::vector<std::unique_ptr<http>> & clients,
         const std::string & path,
-        httplib::Headers headers,
+        http::headers headers,
         std::atomic_uint64_t & overall_size,
         std::atomic_uint64_t & progress,
         std::atomic_bool & cancelled)
@@ -166,26 +169,25 @@ namespace
         std::string first;
         auto result = download_slice(*clients.front(), path, headers, 0, 0,
             first, overall_size, progress, cancelled);
-        if (result->status != 206) {
-            if (result->status == 200 && result->has_header("Content-Length")) {
+        if (result.status != 206) {
+            if (result.status == 200 && result.fields.contains("Content-Length")) {
                 ccdb::utils::print("Content-Length: ", overall_size.load(), "\n");
             }
-            if (result->status == 416) {
-                result->status = 200;
-                result->reason = "OK";
-                result->headers.erase("Content-Range");
-                result->headers.erase("Content-Length");
-                result->headers.emplace("Content-Length", "0");
+            if (result.status == 416) {
+                result.status = 200;
+                result.fields.erase("Content-Range");
+                result.fields.erase("Content-Length");
+                result.fields.emplace("Content-Length", "0");
             }
-            result->body = std::move(first);
+            result.body = std::move(first);
             return result;
         }
 
         const auto total = overall_size.load();
         ccdb::utils::print("Content-Length: ", total, "\n");
         // If available, prevent slices from different versions being combined.
-        const auto etag = result->get_header_value("ETag");
-        const auto modified = result->get_header_value("Last-Modified");
+        const auto etag = result.header("ETag");
+        const auto modified = result.header("Last-Modified");
         headers.erase("If-Range");
         if (!etag.empty() && !etag.starts_with("W/")) headers.emplace("If-Range", etag);
         else if (!modified.empty()) headers.emplace("If-Range", modified);
@@ -246,84 +248,64 @@ namespace
         if (cancelled) throw std::runtime_error("Download cancelled");
 
         // Every worker is joined; concatenate in byte-offset order and release each cache.
-        result->body.reserve(static_cast<std::size_t>(total));
+        result.body.reserve(static_cast<std::size_t>(total));
         while (!slices.empty()) {
             auto slice = slices.extract(slices.begin());
-            if (slice.key() != result->body.size()) throw std::runtime_error("Missing download slice");
-            result->body.append(slice.mapped());
+            if (slice.key() != result.body.size()) throw std::runtime_error("Missing download slice");
+            result.body.append(slice.mapped());
         }
-        if (result->body.size() != total) throw std::runtime_error("Incomplete download");
-        result->status = 200;
-        result->reason = "OK";
-        result->headers.erase("Content-Range");
-        result->headers.erase("Content-Length");
-        result->headers.emplace("Content-Length", std::to_string(total));
+        if (result.body.size() != total) throw std::runtime_error("Incomplete download");
+        result.status = 200;
+        result.fields.erase("Content-Range");
+        result.fields.erase("Content-Length");
+        result.fields.emplace("Content-Length", std::to_string(total));
         return result;
     }
 
-    httplib::Result get_from_url(const std::string & url,
-        const std::vector<std::pair<std::string, std::string>> & headers,
+    http::response get_from_url(const std::string & url,
+        const http::headers & headers,
         const int timeout, const bool batch_download = false,
-        const int redirects_remaining = CPPHTTPLIB_REDIRECT_MAX_COUNT)
+        const int redirects_remaining = 20)
     {
-        std::string scheme, host, path, proxy_host;
+        std::string scheme, host, path;
         if (!ccdb::utils::parse_url(url, scheme, host, path)) {
             throw std::invalid_argument("Invalid URL");
         }
 
         if (path.empty()) path = "/";
-        httplib::Headers header_for_httpLib;
-        std::ranges::for_each(headers, [&](const header_type::value_type & pair) {
-            header_for_httpLib.emplace(pair.first, pair.second);
-        });
-        header_for_httpLib.emplace(user_agent_key, user_agent);
-
-        int proxy_port = 0;
-        const bool use_proxy = ccdb::utils::parse_proxy(
-            ccdb::utils::getenv(scheme + "_proxy"), proxy_host, proxy_port);
-        if (use_proxy) ccdb::utils::print("Using proxy ", proxy_host, ":", proxy_port, "\n");
-        const auto ca_certificate = ccdb::utils::getenv("CCDB_POSSIBLE_SSL_CERTIFICATE");
+        auto request_headers = headers;
+        request_headers.emplace(user_agent_key, user_agent);
+        const http::options settings{
+            .timeout_seconds = timeout,
+            .keep_alive = timeout > 0,
+            .decompress = !batch_download,
+            .use_environment_proxy = true,
+            .ca_certificate = ccdb::utils::getenv("CCDB_POSSIBLE_SSL_CERTIFICATE")
+        };
         const auto client_count = batch_download
             ? std::clamp(std::thread::hardware_concurrency(), 1u, 16u) : 1u;
-        // Each worker owns a client; sharing one would serialize requests inside httplib.
-        // Build the pool before starting so the monitor can safely stop every client.
-        std::vector<std::unique_ptr<httplib::Client>> clients;
+        // Build the pool before starting so the monitor can stop every worker.
+        std::vector<std::unique_ptr<http>> clients;
         clients.reserve(client_count);
         for (unsigned int index = 0; index < client_count; ++index)
-        {
-            auto client = std::make_unique<httplib::Client>(scheme + "://" + host);
-            if (timeout > 0) {
-                client->set_read_timeout(timeout, 0);
-                client->set_connection_timeout(timeout, 0);
-                client->set_write_timeout(timeout, 0);
-                client->set_keep_alive(true);
-            }
-            ccdb::utils::set_ssl_automatically(*client, url);
-            if (!ca_certificate.empty()) {
-                client->set_ca_cert_path(ca_certificate);
-                client->enable_server_certificate_verification(true);
-            }
-            if (use_proxy) client->set_proxy(proxy_host, proxy_port);
-            if (batch_download) client->set_decompress(false);
-            clients.push_back(std::move(client));
-        }
+            clients.push_back(std::make_unique<http>(scheme + "://" + host, settings));
 
         std::atomic_bool finished = false;
         std::atomic_bool cancelled = false;
         std::exception_ptr worker_error;
         std::atomic_uint64_t progress_in_bytes = 0;
         std::atomic_uint64_t overall_size = 0;
-        httplib::Result result;
+        http::response result;
         const auto begin = std::chrono::steady_clock::now();
         std::thread T([&]
         {
             try
             {
                 if (!batch_download) {
-                    result = clients.front()->Get(path, header_for_httpLib);
+                    result = clients.front()->get(path, {}, request_headers);
                 }
                 else {
-                    result = download_batch(clients, path, header_for_httpLib,
+                    result = download_batch(clients, path, request_headers,
                         overall_size, progress_in_bytes, cancelled);
                 }
             }
@@ -367,11 +349,9 @@ namespace
         if (time_out) throw std::runtime_error("Download timed out");
         if (worker_error) std::rethrow_exception(worker_error);
 
-        if (!result) throw std::runtime_error(httplib::to_string(result.error()));
-
-        if (result->status == 302)
+        if (result.status == 302)
         {
-            const auto redir = result->get_header_value("Location");
+            const auto redir = result.header("Location");
             if (redir.empty()) throw std::runtime_error("Redirect has no Location header");
             if (redirects_remaining == 0) throw std::runtime_error("Too many redirects");
             ccdb::utils::print("Redirect to ", redir, '\n');
@@ -384,9 +364,8 @@ namespace
     std::string get_latest_hash(const std::string & url, const int timeout)
     {
         const auto res = get_from_url(url, {}, timeout);
-        if (!res) throw std::runtime_error(httplib::to_string(res.error()));
-        if (res->status != 200) throw std::runtime_error("Unexpected HTTP status: " + std::to_string(res->status));
-        return res->body;
+        if (res.status != 200) throw std::runtime_error("Unexpected HTTP status: " + std::to_string(res.status));
+        return res.body;
     }
 }
 
@@ -446,17 +425,13 @@ namespace ccdb
         if (!remote_url_prefix) throw std::runtime_error("ENOSYS");
         const auto url_dest = remote_url_prefix + hash.substr(0, 8) + "/" + dest_name;
         try {
-            httplib::Result res = get_from_url(url_dest, {}, timeout, true);
+            http::response res = get_from_url(url_dest, {}, timeout, true);
 
-            if (!res) {
-                throw std::runtime_error(ccdb::utils::sprint("Failed to pull: ", httplib::to_string(res.error())));
+            if (res.status != 200 && res.status != 206) {
+                throw std::runtime_error(ccdb::utils::sprint("Failed to pull: ", std::to_string(res.status)));
             }
 
-            if (res->status != 200 && res->status != 206) {
-                throw std::runtime_error(ccdb::utils::sprint("Failed to pull: ", std::to_string(res->status)));
-            }
-
-            return { res->body.begin(), res->body.end() };
+            return { res.body.begin(), res.body.end() };
         }
         catch (std::exception& e)
         {

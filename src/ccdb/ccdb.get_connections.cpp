@@ -32,7 +32,7 @@ namespace
     constexpr int new_connection_sat = 64;
     struct connection_frame_t
     {
-        general_info_pulling::connection_t connection_data;
+        backend_communication_bridge::connection_t connection_data;
         std::chrono::system_clock::time_point time_of_the_closure;
         std::chrono::system_clock::time_point time_of_the_establishment;
         bool connection_is_closed = false;

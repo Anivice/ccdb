@@ -19,6 +19,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
 
+#include "json.hpp"
 #include <algorithm>
 #include <string>
 #include <chrono>
@@ -27,28 +28,11 @@
 #include <filesystem>
 #include <regex>
 #include "pull_subinfo.h"
-#include "httplib.h"
+#include "httplib_communication_bridge.h"
+#include <future>
 #include "print.h"
 #include "utils.h"
 #include "ccdb.h"
-#include "ncursesw/ncurses.h"
-
-#define NUM_PIPES           3
-
-#define PARENT_WRITE_PIPE   0
-#define PARENT_READ_PIPE    1
-#define PARENT_ERR_PIPE     2
-
-#define READ_FD  0
-#define WRITE_FD 1
-
-#define PARENT_READ_FD   ( pipes[PARENT_READ_PIPE][READ_FD]   )
-#define PARENT_WRITE_FD  ( pipes[PARENT_WRITE_PIPE][WRITE_FD] )
-#define PARENT_ERR_FD    ( pipes[PARENT_ERR_PIPE][READ_FD]    )
-
-#define CHILD_READ_FD    ( pipes[PARENT_WRITE_PIPE][READ_FD]  )
-#define CHILD_WRITE_FD   ( pipes[PARENT_READ_PIPE][WRITE_FD]  )
-#define CHILD_ERR_FD     ( pipes[PARENT_ERR_PIPE][WRITE_FD]   )
 
 static std::mutex mutex; // TODO: BUG inside OpenSSL, SSL has concurrency issues: https://github.com/openssl/openssl/issues/29212
 
@@ -56,69 +40,30 @@ ccdb::subinfo_t ccdb::pull_clash_subinfo(const std::string &url, int timeout, co
 {
     if (timeout <= 0) throw std::logic_error("Internal BUG");
     std::lock_guard<std::mutex> lock(mutex);
-    std::string scheme, host, path, proxy_host;
+    std::string scheme, host, path;
     if (!utils::parse_url(url, scheme, host, path)) {
         throw std::invalid_argument("Invalid URL");
     }
 
-    httplib::Client cli(scheme + "://" + host);
-    if (timeout > 0) {
-        cli.set_read_timeout(timeout, 0);
-        cli.set_connection_timeout(timeout, 0);
-        cli.set_write_timeout(timeout, 0);
-        cli.set_keep_alive(false);
+    httplib_communication_bridge client(scheme + "://" + host, {
+        .timeout_seconds = timeout,
+        .use_environment_proxy = true,
+        .ca_certificate = utils::getenv("CCDB_POSSIBLE_SSL_CERTIFICATE"),
+        .disable_verification = utils::getenv("DISABLE_SUBLINK_SERVER_CERTIFICATE_VERIFICATION") == "true"
+    });
+    auto request = std::async(std::launch::async, [&] {
+        return client.head(path.empty() ? "/" : path, {{"User-Agent", header}});
+    });
+    if (request.wait_for(std::chrono::seconds(timeout)) == std::future_status::timeout) {
+        client.stop();
+        throw std::runtime_error("Subscription request timed out");
     }
+    const auto response = request.get();
+    if (response.status != 200)
+        throw std::runtime_error(utils::sprint("Failed to pull: ", std::to_string(response.status)));
 
-    utils::set_ssl_automatically(cli, url);
-
-    // Override for sublinks only
-    if (utils::getenv("DISABLE_SUBLINK_SERVER_CERTIFICATE_VERIFICATION") == "true") {
-        cli.enable_server_certificate_verification(false);
-    }
-    else if (const auto CCDB_POSSIBLE_SSL_CERTIFICATE = utils::getenv("CCDB_POSSIBLE_SSL_CERTIFICATE");
-        !CCDB_POSSIBLE_SSL_CERTIFICATE.empty())
-    {
-        cli.set_ca_cert_path(CCDB_POSSIBLE_SSL_CERTIFICATE);
-        cli.enable_server_certificate_verification(true);
-    }
-
-    if (int proxy_port = 0;
-        utils::parse_proxy(utils::getenv(scheme + "_proxy"), proxy_host, proxy_port))
-    {
-        cli.set_proxy(proxy_host, proxy_port);
-    }
-
-    const httplib::Headers hdrs = { { "User-Agent", header } };
-    httplib::Result res;
-    std::atomic_bool finished = false;
-    std::thread T([&]{ res = cli.Head(path, hdrs); finished = true; });
-    if (timeout > 0)
-    {
-        for (int i = 0; i < timeout * 100; i++) {
-            if (finished) break;
-            std::this_thread::sleep_for(std::chrono::milliseconds(10));
-        }
-
-        cli.stop();
-    }
-
-    if (T.joinable()) T.join();
-
-    if (!res) {
-        throw std::runtime_error(utils::sprint("Failed to pull: ", httplib::to_string(res.error())));
-    }
-
-    if (res->status != 200) {
-        throw std::runtime_error(utils::sprint("Failed to pull: ", std::to_string(res->status)));
-    }
-
-    // Get Subscription‑Userinfo
-    const auto it = res->headers.find("Subscription-Userinfo");
-    if (it == res->headers.end()) {
-        return { };
-    }
-
-    const std::string info = it->second;
+    const auto info = response.header("Subscription-Userinfo");
+    if (info.empty()) return {};
     const std::regex pattern(R"(upload=(\d+).*?download=(\d+).*?total=(\d+).*?expire=(\d+))");
     if (std::smatch match; std::regex_search(info, match, pattern)) {
         return {
@@ -187,7 +132,7 @@ std::string ccdb::ccdb::update_subinfo(atomic_subinfo_ball_t & atomic_subinfo_ba
                                      status.exit_status == 0)
                                 {
                                     try {
-                                        json json = json::parse(status.fd_stdout);
+                                        auto json = nlohmann::json::parse(status.fd_stdout);
                                         ball.total_uploaded = json["total_uploaded"];
                                         ball.total_downloaded = json["total_downloaded"];
                                         ball.quota = json["quota"];
