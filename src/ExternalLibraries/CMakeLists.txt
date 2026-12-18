@@ -313,39 +313,6 @@ add_cmake_external_project_from_vendored_source_tarball(TAR
         INSTALL_BYPRODUCTS  <INSTALL_DIR>/bin/tar
 )
 
-# libmaxmind GeoIP Database
-if ("${CCDB_FUCKAROUND_BUILD}" STREQUAL "True")
-    set(MAXMIND_MAKE_ENTIRE "${MAKE_EXECUTABLE} CC=\"${MAKE_CC_EXEC}\" CXX=\"${MAKE_CXX_EXEC}\" ${MAXMIND_MAKE_ADDITIONAL_FLAGS} ${flags_global}")
-    message(STATUS "MAXMIND: ${MAXMIND_MAKE_ENTIRE}")
-    add_cmake_external_project_from_vendored_source_tarball(MAXMIND
-        PREPARE_DIRECTORIES ${CMAKE_BINARY_DIR}/ExternalLibraries/libmaxminddb/p
-
-        EXPORT_DIRECTORY_VARIABLES MAXMIND
-        MAKE_DIRECTORIES "<INSTALL_DIR>/include" "<INSTALL_DIR>/lib"
-        IMPORTED_LIBRARIES
-            maxmind::libmaxminddb "<INSTALL_DIR>/lib/libmaxminddb.a"
-        BUNDLE_TARGET maxmind::libmaxmind
-        BUNDLE_LIBRARIES maxmind::libmaxminddb
-        GLOBAL_INCLUDE_DIRECTORIES "<INSTALL_DIR>/include"
-        EXTERNAL_PROJECT_OPTIONS
-            PREFIX              ${CMAKE_BINARY_DIR}/libmaxminddb
-            SOURCE_DIR          ${CMAKE_SOURCE_DIR}/ExternalLibraries/libmaxminddb-1.13.3
-            INSTALL_DIR         ${CMAKE_BINARY_DIR}/libmaxminddb/install
-            CONFIGURE_COMMAND   /bin/sh -c
-                                    "rm -rf ${CMAKE_BINARY_DIR}/ExternalLibraries/libmaxminddb && \
-                                    mkdir -p ${CMAKE_BINARY_DIR}/ExternalLibraries/libmaxminddb && \
-                                    cp -r <SOURCE_DIR>/* ${CMAKE_BINARY_DIR}/ExternalLibraries/libmaxminddb/ && \
-                                    cd ${CMAKE_BINARY_DIR}/ExternalLibraries/libmaxminddb/ && \
-                                    autoreconf -fiv && \
-                                    ./configure --prefix=<INSTALL_DIR> ${MAXMIND_CONFIGURE_ADDITIONAL_FLAGS} --enable-static --disable-shared --disable-tests"
-            BUILD_COMMAND       /bin/sh -c "cd ${CMAKE_BINARY_DIR}/ExternalLibraries/libmaxminddb/ && ${MAXMIND_MAKE_ENTIRE}"
-            INSTALL_COMMAND     /bin/sh -c "cd ${CMAKE_BINARY_DIR}/ExternalLibraries/libmaxminddb/ && ${MAKE_EXECUTABLE} install ${MAXMIND_MAKE_INSTALL_ADDITIONAL_FLAGS}"
-            INSTALL_BYPRODUCTS  <INSTALL_DIR>/lib/libmaxminddb.a
-            TEST_COMMAND        ""
-    )
-
-endif()
-
 # libunwind
 set(LIBUNWIND_MAKE_ENTIRE "${MAKE_EXECUTABLE} CC=\"${MAKE_CC_EXEC}\" CXX=\"${MAKE_CXX_EXEC}\" ${LIBUNWIND_MAKE_ADDITIONAL_FLAGS}")
 set(LIBUNWIND_SRC_DEST ${CMAKE_CURRENT_BINARY_DIR}/libunwind/src)

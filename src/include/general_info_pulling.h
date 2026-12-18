@@ -43,13 +43,6 @@
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
-#ifndef __WINDOWS_MSVC_BUILD__
-#include <netinet/in.h>
-#endif //__WINDOWS_MSVC_BUILD__
-#ifndef __WINDOWS_MSVC_BUILD__
-#include <openssl/evp.h>
-#endif //__WINDOWS_MSVC_BUILD__
-#include "libmaxmind.h"
 #include "utils.h"
 #include "mihomo.h"
 #include "json.hpp"
@@ -59,11 +52,6 @@ using json = nlohmann::json;
 
 class broken_connection_this_force_quit : public std::exception { };
 
-#ifdef __YES_ENABLE_THE_CCDB_FUCK_AROUND_FEATURES__
-namespace ccdb {
-    extern std::unique_ptr<maxmindDB> g_geoipdata;
-}
-#endif
 
 template < class T >
 class ccdb_atomic_t {
@@ -131,26 +119,6 @@ public:
         std::chrono::high_resolution_clock::time_point timeLastPulled;
     };
 
-    struct notifications_t
-    {
-        struct
-        {
-            uint8_t timestamp[8];
-            uint8_t sequence[8];
-            uint8_t overall_sequence_size[8];
-            uint8_t packName[8];
-            uint8_t size;
-        } header { };
-
-        struct
-        {
-            uint8_t data [255 - sizeof(header)];
-        } body { };
-    };
-
-    static_assert(sizeof(notifications_t) == 255, "Unaligned pack");
-    ccdb::NotificationType < notifications_t > notifications;
-
 private:
     std::mutex connection_map_mutex;
     tsl::hopscotch_map < std::string, connection_t > connection_map;
@@ -190,126 +158,11 @@ private:
 
     mihomo backend_client;
     std::atomic_bool keep_pull_continuous_updates { false };
-#ifdef __CCDB_ENABLE_LOCAL_MULTICASTING__
-    std::atomic_bool alive { true };
-    std::jthread ccdb_multicast_watcher;
-    void start_multicast_watcher();
-#endif //__CCDB_ENABLE_LOCAL_MULTICASTING__
     std::deque < std::vector < std::string > > logs;
     std::mutex logs_mutex;
     std::mutex continuous_updates_mtx_;
     ccdb::utils::thread_group continuous_update_workers_;
 
-#ifdef __CCDB_ENABLE_LOCAL_MULTICASTING__
-    // UDP multicast synchronization protocol v1.
-    enum class packet_type_t : std::uint8_t {
-        discover = 1,
-        hello = 2,
-        data = 3,
-        ack = 4,
-        bye = 5,
-    };
-
-    struct decoded_packet_t {
-        packet_type_t type = packet_type_t::discover;
-        std::uint16_t flags = 0;
-        std::uint64_t sender_node_id = 0;
-        std::uint64_t message_id = 0;
-        std::vector<std::uint8_t> payload;
-    };
-
-    struct peer_t {
-        sockaddr_in endpoint { };
-        std::chrono::steady_clock::time_point last_seen { };
-        std::string public_key;
-        std::string public_key_hash;
-    };
-
-    struct pending_send_t {
-        std::unordered_set<std::uint64_t> waiting_for;
-    };
-
-    struct message_key_t {
-        std::uint64_t sender_node_id = 0;
-        std::uint64_t message_id = 0;
-        bool operator==(const message_key_t &) const = default;
-    };
-
-    struct message_key_hash_t {
-        std::size_t operator()(const message_key_t & key) const noexcept;
-    };
-
-    static constexpr std::uint32_t protocol_magic_ = 0x43434442u; // "CCDB"
-    static constexpr std::uint8_t protocol_version_ = 2;
-    static constexpr std::size_t protocol_header_size_ = 32;
-    static constexpr std::chrono::seconds peer_timeout_ { 35 };
-    static constexpr std::chrono::seconds hello_interval_ { 10 };
-    static constexpr std::chrono::seconds dedup_timeout_ { 120 };
-    static constexpr std::chrono::milliseconds retry_base_delay_ { 150 };
-    static constexpr std::size_t max_retries_ = 3;
-
-    int multicast_fd_ = -1;
-    int tx_fd_ = -1;
-    std::uint16_t tx_port_ = 0;
-    std::chrono::steady_clock::time_point scheduled_hello_ { };
-    std::atomic_uint64_t node_id_ { 0 };
-    std::atomic_uint64_t message_counter_ { 0 };
-
-    std::mutex network_send_mtx_;
-    std::mutex notification_send_mtx_;
-    std::mutex peer_mtx_;
-    std::unordered_map<std::uint64_t, peer_t> peers_;
-    std::atomic_bool pending_client_hello_ { false };
-    std::shared_ptr<evp_pkey_st> client_private_key_;
-    std::string client_public_key_;
-    std::string client_config_dir_;
-    std::mutex notification_replay_mtx_;
-    std::unordered_map<std::string, std::chrono::steady_clock::time_point> seen_signatures_;
-    void load_or_create_client_keys();
-    [[nodiscard]] std::unordered_set<std::string> acceptable_clients() const;
-    [[nodiscard]] static std::string public_key_hash(const std::string& public_key);
-    void broadcast(const nlohmann::json& json);
-    void sendNotification(const std::vector<uint8_t> &);
-    void send_raw_envelope(const nlohmann::json& json);
-    [[nodiscard]] nlohmann::json decrypt_notification(const nlohmann::json& envelope);
-    std::mutex pending_mtx_;
-    std::condition_variable pending_cv_;
-    std::unordered_map<std::uint64_t, pending_send_t> pending_sends_;
-    std::mutex dedup_mtx_;
-    std::unordered_map<message_key_t, std::chrono::steady_clock::time_point, message_key_hash_t> recent_messages_;
-
-    static std::uint32_t crc32(std::span<const std::uint8_t> bytes);
-    static void write_u16(std::vector<std::uint8_t>& out, std::size_t offset, std::uint16_t value);
-    static void write_u32(std::vector<std::uint8_t>& out, std::size_t offset, std::uint32_t value);
-    static void write_u64(std::vector<std::uint8_t>& out, std::size_t offset, std::uint64_t value);
-    static std::uint16_t read_u16(std::span<const std::uint8_t> in, std::size_t offset);
-    static std::uint32_t read_u32(std::span<const std::uint8_t> in, std::size_t offset);
-    static std::uint64_t read_u64(std::span<const std::uint8_t> in, std::size_t offset);
-    static std::uint64_t random_nonzero_u64();
-
-    [[nodiscard]] std::vector<std::uint8_t> serialize_packet(packet_type_t type,
-        std::uint64_t message_id = 0, std::span<const std::uint8_t> payload = { });
-    static bool parse_packet(std::span<const std::uint8_t> wire, decoded_packet_t& out) ;
-
-    bool open_protocol_sockets();
-    void close_protocol_sockets();
-    void close_protocol_sockets_unlocked();
-    bool send_multicast_packet(packet_type_t type, std::uint64_t message_id = 0,
-        std::span<const std::uint8_t> payload = { });
-    bool send_unicast_packet(const sockaddr_in& destination, packet_type_t type,
-        std::uint64_t message_id = 0);
-    void network_receiver_loop();
-    void receive_ready_datagram(int fd);
-    void handle_packet(const decoded_packet_t& packet, const sockaddr_in& source);
-    void refresh_peer(std::uint64_t peer_id, const sockaddr_in& endpoint);
-    void remove_peer(std::uint64_t peer_id);
-    void prune_peers();
-    bool mark_message_first_seen(std::uint64_t sender_node_id, std::uint64_t message_id);
-    void prune_recent_messages();
-    void regenerate_node_identity();
-    [[nodiscard]] std::unordered_set<std::uint64_t> snapshot_peer_ids();
-    [[nodiscard]] std::uint64_t next_message_id();
-#endif //__CCDB_ENABLE_LOCAL_MULTICASTING__
     std::mutex proxy_list_mtx;
     tsl::hopscotch_map < std::string /* group name */, std::pair < std::vector < std::string > /* proxies */, std::string /* current */ > > proxy_groups;
     std::unordered_map < std::string /* proxy name */, std::atomic_int /* latency in ms */ > proxy_latency;
@@ -324,18 +177,6 @@ private:
     tsl::hopscotch_map < std::string, proxy_info_t > proxy_list;
 
     void pull_continuous_updates(); // blocked
-#ifdef __YES_ENABLE_THE_CCDB_FUCK_AROUND_FEATURES__
-    tsl::hopscotch_map < std::string, std::vector<std::string> > dns_lookup_cache_;
-#endif//__YES_ENABLE_THE_CCDB_FUCK_AROUND_FEATURES__
-
-#ifndef __DEBUG__
-    tsl::hopscotch_map
-#else
-    std::map
-#endif
-    < uint64_t, std::map<uint64_t, notifications_t, std::less<>> > SessionNotifications;
-
-    std::map < uint64_t, int > buckets;
 
 public:
     general_info_pulling(const std::string & url, const std::string& token,
@@ -343,13 +184,6 @@ public:
     ~general_info_pulling();
     const mihomo & backend_client_ref = backend_client;
 
-#ifdef __CCDB_ENABLE_LOCAL_MULTICASTING__
-private:
-    void notify_all(const notifications_t & msg);
-    void sendNotification(const nlohmann::json & json);
-    void receiveNotification(std::vector<uint8_t> &);
-    std::string receiveNotification();
-#endif //__CCDB_ENABLE_LOCAL_MULTICASTING__
 
 protected:
     // need continuous updates
@@ -358,11 +192,6 @@ protected:
     void update_from_logs(const std::string& info);
     void update_from_memory(const std::string& info);
 
-#ifdef __CCDB_ENABLE_LOCAL_MULTICASTING__
-    void switch_loglevel(const nlohmann::json &);
-    void generic_messages(const nlohmann::json &);
-    void log_synchronization_notification(const nlohmann::json &);
-#endif //__CCDB_ENABLE_LOCAL_MULTICASTING__
 
     std::function<std::vector < std::vector < std::string > >()> get_buffered_logs;
 public:
@@ -400,14 +229,6 @@ public:
     std::atomic < uint64_t > current_memory_in_use_by_mihomo = 0;
     // std::atomic < uint64_t > current_memory_limit_by_mihomo = 0;
     void get_memory_pprof(const std::string & name, std::vector < char > & profiles);
-#ifdef __CCDB_ENABLE_LOCAL_MULTICASTING__
-    enum message_type_t : int {
-        UNKNOWN = 0,
-
-        GENERIC_MESSAGE_HELLO = 100, SWITCH_LOG_LEVEL, LOG_CONTENT_SYNC
-    };
-    void broadcast(message_type_t, const std::string & content);
-#endif //__CCDB_ENABLE_LOCAL_MULTICASTING__
 };
 
 #endif //SRC_GENERAL_INFO_PULLING_H

@@ -73,83 +73,7 @@ namespace
         { .short_name = -1,  .long_name = "backtrace", .argument_required = false, .description = "Load symbol table for CCDB" },
         { .short_name = -1,  .long_name = "feedBacktrace", .argument_required = false, .description = "Print a symbol trace from CCDB crash report, requires `--backtrace`" },
 #endif //ENABLE_CRASH_CATCHER
-#ifdef __YES_ENABLE_THE_CCDB_FUCK_AROUND_FEATURES__
-        { .short_name = -1,  .long_name = "maxmind-geoip-helper", .argument_required = true, .description = "Load MaxMind GeoIP database for `get connection`" },
-        { .short_name = -1,  .long_name = "dns-over-https-query", .argument_required = true, .description = "Loading MaxMind GeoIP database will enable DoH audit for `destination`, this option specify how DNS is resolved." },
-#endif
     };
-#ifdef __CCDB_ENABLE_LOCAL_MULTICASTING__
-    [[nodiscard]]
-    bool addr_to_string(sockaddr *sa, char *buf, const size_t buflen)
-    {
-        if (sa->sa_family == AF_INET) {
-            const auto *sin = reinterpret_cast<struct sockaddr_in *>(sa);
-            inet_ntop(AF_INET, &sin->sin_addr, buf, buflen);
-        } else if (sa->sa_family == AF_INET6) {
-            const auto *sin6 = reinterpret_cast<struct sockaddr_in6 *>(sa);
-            inet_ntop(AF_INET6, &sin6->sin6_addr, buf, buflen);
-        } else {
-            return false;
-        }
-
-        return true;
-    }
-
-    int is_same_network(sockaddr *addr, sockaddr *mask, const std::string & target_ip)
-    {
-        if (addr->sa_family != AF_INET) {
-            throw std::domain_error("IPv6 not implemented");
-        }
-
-        const auto *addr_in = reinterpret_cast<struct sockaddr_in *>(addr);
-        const auto *mask_in = reinterpret_cast<struct sockaddr_in *>(mask);
-
-        const uint32_t ip = ntohl(addr_in->sin_addr.s_addr);
-        const uint32_t netmask = ntohl(mask_in->sin_addr.s_addr);
-        const uint32_t network = ip & netmask;
-
-        in_addr target_bin { };
-        if (inet_pton(AF_INET, target_ip.c_str(), &target_bin) != 1) {
-            return 0;
-        }
-
-        const uint32_t target = ntohl(target_bin.s_addr);
-        const uint32_t target_network = target & netmask;
-
-        return (network == target_network);
-    }
-
-    std::string find_target_ip(const std::string & target_ip)
-    {
-        ifaddrs *ifaddr;
-        if (getifaddrs(&ifaddr) == -1) {
-            throw std::runtime_error("getifaddrs: " + std::string(std::strerror(errno)));
-        }
-
-        for (const ifaddrs * ifa = ifaddr; ifa != nullptr; ifa = ifa->ifa_next)
-        {
-            if (ifa->ifa_addr == nullptr) continue;
-
-            // TODO: IPv6
-            if (ifa->ifa_addr->sa_family == AF_INET)
-            {
-                if (ifa->ifa_netmask == nullptr) continue;
-
-                char addr_str[INET_ADDRSTRLEN];
-                if (addr_to_string(ifa->ifa_addr, addr_str, sizeof(addr_str))
-                    && is_same_network(ifa->ifa_addr, ifa->ifa_netmask, target_ip))
-                {
-                    const std::string ifa_name_CXX = ifa->ifa_name;
-                    freeifaddrs(ifaddr);
-                    return ifa_name_CXX;
-                }
-            }
-        }
-
-        freeifaddrs(ifaddr);
-        return { };
-    }
-#endif //__CCDB_ENABLE_LOCAL_MULTICASTING__
 #ifndef __STATIC_MUSL__
     std::string demangle(const char* name)
     {
@@ -621,24 +545,6 @@ main
             ss << argv[i] << " ";
         }
         utils::setenv("CCDB", ss.str());
-#ifdef __CCDB_ENABLE_LOCAL_MULTICASTING__
-        if (const auto CCDB_SYNC_ADDRESS_BIND_TO = utils::getenv("CCDB_SYNC_ADDRESS_BIND_TO");
-            CCDB_SYNC_ADDRESS_BIND_TO.empty())
-        {
-            if (std::string scheme, host, path;
-                utils::parse_url(backend, scheme, host, path))
-            {
-                host = host.substr(0, host.find_last_of(':'));
-                const auto dev = find_target_ip(host);
-                if (!dev.empty()) {
-                    ::setenv("CCDB_SYNC_ADDRESS_BIND_TO", dev.c_str(), 1);
-                    if (!quiet) utils::print("Setting CCDB_SYNC_ADDRESS_BIND_TO=", dev, " since backend is reachable from here.\n");
-                }
-            } else {
-                ::setenv("CCDB_SYNC_ADDRESS_BIND_TO", "ADDR_ANY", 1);
-            }
-        }
-#endif //__CCDB_ENABLE_LOCAL_MULTICASTING__
 
         // verify connection
         if (const auto backend_name = testBackend(backend, token); !backend_name.empty()) {
@@ -649,33 +555,11 @@ main
             return EXIT_FAILURE;
         }
 
-#ifdef __YES_ENABLE_THE_CCDB_FUCK_AROUND_FEATURES__
-        if (parsed.contains("maxmind-geoip-helper") && !parsed.contains("execute")) {
-            ccdb::g_geoipdata = std::make_unique<ccdb::maxmindDB>(parsed.at("maxmind-geoip-helper"));
-        }
-#endif
 
         if (parsed.contains("execute")) {
             ccdb::ccdb ccdb(backend, token, latency_url, utils::split_via_history(parsed.at("execute")));
         } else {
-#ifdef __YES_ENABLE_THE_CCDB_FUCK_AROUND_FEATURES__
-            if (parsed.contains("dns-over-https-query"))
-            {
-                std::regex r0(R"((https://.+)/(.+))");
-                const auto dns = parsed.at("dns-over-https-query");
-                if (std::smatch sm; std::regex_match(dns, sm, r0)) {
-                    ccdb::ccdb ccdb(backend, token, latency_url, sm[1].str(), sm[2].str());
-                } else {
-                    utils::print<utils::is_error>("Invalid DNS Over HTTPS\n");
-                }
-            }
-            else
-            {
-#endif
                 ccdb::ccdb ccdb(backend, token, latency_url, "", "");
-#ifdef __YES_ENABLE_THE_CCDB_FUCK_AROUND_FEATURES__
-            }
-#endif
         }
     }
     catch (std::exception &e)

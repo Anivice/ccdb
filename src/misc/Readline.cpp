@@ -218,11 +218,7 @@ namespace Readline
             {
                 if (condition == "Experimental Features")
                 {
-#ifdef __YES_ENABLE_THE_CCDB_FUCK_AROUND_FEATURES__
-                    return true;
-#else
                     return false;
-#endif
                 }
 
                 if (condition == "Not AppImage Static Build")

@@ -10,9 +10,6 @@
 #include "print.h"
 #include "httplib.h"
 #include "absl/base/macros.h"
-#ifdef __YES_ENABLE_THE_CCDB_FUCK_AROUND_FEATURES__
-#include "maxminddb.h"
-#endif //__YES_ENABLE_THE_CCDB_FUCK_AROUND_FEATURES__
 #include "caches/cache.hpp"
 
 #define CCDB_VERSION_TO_TEXT(x) #x
@@ -56,9 +53,6 @@ version_string_::operator std::string()
     if (version.empty()) {
         version = ccdb::utils::sprint("C++ Clash Dashboard Version ", CCDB_VERSION,
         " (commit ", GIT_HASH, ", built on ", __DATE__, ")\n") + version_suffix
-#ifdef __YES_ENABLE_THE_CCDB_FUCK_AROUND_FEATURES__
-        + " MaxMind: " + MMDB_lib_version()
-#endif //__YES_ENABLE_THE_CCDB_FUCK_AROUND_FEATURES__
         + "\n";
 #ifdef CCDB_EMBED_TAR_VERSION
         version += tar_banner;

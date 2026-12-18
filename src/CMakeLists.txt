@@ -186,18 +186,14 @@ set(CCDB_SRC_FILES
         ccdb/ccdb.get.cpp
         ccdb/ccdb.get_connections.cpp
         ccdb/ccdb.get_log.cpp
-        ccdb/ccdb.tls_watchdog.cpp
         ccdb/ccdb.set.cpp
         ccdb/ccdb.nload.cpp
         ccdb/general_info_pulling.cpp   include/general_info_pulling.h
-        ccdb/notification_crypto.cpp
         ccdb/ccdb.print_table.cpp       include/ccdb.h
         ccdb/ccdb.continuous_table.cpp
         ccdb/ccdb.get_rules.cpp
 
         versions.cpp                    include/versions.h
-        ccdb/libmaxmind.cpp             include/libmaxmind.h
-        ccdb/DNSOverHTTPS.cpp           include/DNSOverHTTPS.h
         ccdb/ccdb.proxyView.cpp
         misc/utils.bin.cpp
 )
@@ -258,10 +254,6 @@ target_link_libraries(ccdb PRIVATE
         re2::re2
 )
 add_dependencies(ccdb READLINE OPENSSL compress LIBPSL LIBUNWIND)
-if ("${CCDB_FUCKAROUND_BUILD}" STREQUAL "True")
-    add_dependencies(ccdb MAXMIND)
-    target_link_libraries(ccdb PRIVATE maxmind::libmaxmind)
-endif ()
 target_compile_options(ccdb PRIVATE -fno-omit-frame-pointer -g3 -gdwarf-4 -fstack-protector-all)
 
 find_program(GIT_EXEC NAMES git REQUIRED)
@@ -440,8 +432,4 @@ if (NOT "${CMAKE_BUILD_STATIC}" STREQUAL "True")
         )
     endif ()
 
-    if ("${CCDB_FUCKAROUND_BUILD}" STREQUAL "True")
-        target_compile_definitions(ccdb PRIVATE __YES_ENABLE_THE_CCDB_FUCK_AROUND_FEATURES__=1 __CCDB_ENABLE_LOCAL_MULTICASTING__=1)
-        message(WARNING "You have enabled fuck around features, better not find out")
-    endif ()
 endif ()

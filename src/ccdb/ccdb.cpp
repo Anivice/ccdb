@@ -902,9 +902,6 @@ void ccdb::ccdb::init()
     commandMatches.emplace_back("help", [this](const auto &) { help(); return true; });
     commandMatches.emplace_back(R"(\?)", [this](const auto &) { help(); return true; });
     commandMatches.emplace_back("mapProxyChain", [this](const auto &) { map_proxy_chain(); return true; });
-#ifdef __YES_ENABLE_THE_CCDB_FUCK_AROUND_FEATURES__
-    commandMatches.emplace_back("exportColorScheme", [](const auto &) { color::export_color_scheme(); return true; });
-#endif
 
     commandMatches.emplace_back(R"(get connections?(?: hide [\d|,-]+)?)", live_command([this](const auto &command_vector) { get_connections(command_vector); return true; }));
     commandMatches.emplace_back(R"(get latency(?: [\d]+)?)", [this](const auto &command_vector) { get_latency(command_vector); return true; });
@@ -1035,18 +1032,7 @@ void ccdb::ccdb::init()
         return true;
     });
 
-#ifdef __YES_ENABLE_THE_CCDB_FUCK_AROUND_FEATURES__
-    commandMatches.emplace_back(R"(tlsWatchdog(?: dryRun)?)", live_command([this](const auto &command_vector) {
-        tls_watchdog(command_vector); return true;
-    }));
-#endif //__YES_ENABLE_THE_CCDB_FUCK_AROUND_FEATURES__
 
-#ifdef __YES_ENABLE_THE_CCDB_FUCK_AROUND_FEATURES__
-    commandMatches.emplace_back("proxyView", [this](const auto &) {
-        proxyView();
-        return true;
-    });
-#endif //__YES_ENABLE_THE_CCDB_FUCK_AROUND_FEATURES__
 
     std::ranges::for_each(commandMatches, [this](const auto & pair) {
         if (!commandMatchesRegexCompiled.add(pair.first, pair.second))

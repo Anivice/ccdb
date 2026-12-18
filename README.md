@@ -52,7 +52,6 @@ CCDB depends on the following open-source libraries:
 - [libtiv - Original Copyright © 2017-2023, Stefan Haustein, Aaron Liu. Heavily Modified by Anivice](https://github.com/stefanhaustein/TerminalImageViewer) (Embedded)
 - [Abseil - C++ Common Libraries 20260526.0](https://github.com/abseil/abseil-cpp/) (Embedded, required by RE2)
 - [RE2, a regular expression library 2025-11-05 <commit/2da0056814cf180480a19f5cf811e7e1c054bf6d>](https://github.com/google/re2) (Embedded)
-- [C library for the MaxMind DB file format Releases 1.13.3](https://github.com/maxmind/libmaxminddb) (Embedded)
 - [C++ Cache implementation v0.1.1](https://github.com/vpetrigo/caches) (Embedded)
 - [ICU, International Components for Unicode 78.3](https://github.com/unicode-org/icu) (Embedded)
 - [SRELL 2026.07 (17 September 2026), BSD-2-Clause.](https://akenotsuki.pages.dev/misc/srell/releases/srell2026_07.zip) (Embedded)
