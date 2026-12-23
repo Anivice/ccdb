@@ -707,17 +707,21 @@ void ccdb::ccdb::get_conn_input_watcher(const get_conn_input_watcher_context_t &
         if (tab_suggestion_requested) *tab_suggestion_requested = 0;
         deselect();
     };
+
     auto paste = [&](const std::u32string &text) {
         if (!text.empty()) replace(text);
     };
+
     auto copy_selection = [&] {
         const auto line = search_content_buffer->get();
         const search_editor::Range range(*cursor_position, search_view->anchor, static_cast<int>(line.size()));
         if (range.empty()) return false;
-        clipboard.copy(line.substr(range.start, range.end - range.start));
+        ::ccdb::search_editor::Clipboard::copy(line.substr(range.start, range.end - range.start));
         return true;
     };
-    auto mouse_edit = [&](const MouseEvent &event) {
+
+    auto mouse_edit = [&](const MouseEvent &event)
+    {
         if (event.final == 'm') {
             dragging = false;
             return;

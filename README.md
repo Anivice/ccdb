@@ -207,36 +207,6 @@ Get-CCDB ccdb.NightlyBuild.windows.x64 ccdb.exe
 
 Use `help` command to see usage details.
 
-Right-click a live table row to focus it. In `get log` this also copies the
-message without its timestamp or level. In `get connections` it copies the
-connection details as JSON.
-
-In a live table, press `/` to edit the search or command line. Click to move the
-cursor and drag to select text. Typing or pasting replaces the selection.
-Backspace and Delete remove it. Right-click a selection to copy and clear the
-selection, or right-click without a selection to paste at the cursor.
-
-Ctrl+Shift+C (`Copy = ^[[99;6u`) copies the selection and keeps it selected.
-With no selection it does nothing. While editing on POSIX, Ctrl+C also copies
-by default because some terminals send the same byte for both shortcuts.
-Leaving the editor restores the previous terminal signal setting.
-Ctrl+Shift+V (`Paste = ^[[118;6u`) pastes
-at the cursor or replaces the selection. To bind Insert to paste instead, set
-`Paste = ^[[2~` under `[Shortcut]` in `~/.ccdbrc`. Your terminal's own paste
-shortcut works independently. Bracketed paste converts line breaks and tabs
-to spaces so a paste cannot submit a command.
-
-ccdb sends OSC 52 clipboard requests on every platform. On Linux it also
-tries Wayland (`wl-copy` and `wl-paste` from `wl-clipboard`) and X11
-(`xclip` and `xsel`). These utilities are optional. Copy sends the text to
-all available destinations. Paste uses the first valid, nonempty text
-response. Transfers are limited to 100,000 UTF-8 bytes.
-
-Over SSH or in a container, OSC 52 targets the terminal's clipboard if
-permitted. Linux utilities can also access any graphical session reachable
-from the process, which may have a different clipboard. The terminal's own
-paste shortcut remains available if clipboard reads fail.
-
 Press Tab twice to list candidates in a command,
 this will list all the available candidates like proxy endpoints or groups,
 with additional information like latency (if tested) and vector index.
