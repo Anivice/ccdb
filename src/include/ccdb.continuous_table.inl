@@ -245,7 +245,7 @@ void ccdb::continuous_table(const int banner, const std::vector<bool>& do_col_hi
             }
 
             if (search_view.paste_unavailable.exchange(false) && show_search)
-                show_info(sprint("No OSC 52 clipboard text received. Use the terminal paste shortcut."), "INFO", 3500);
+                show_info(sprint("No clipboard text received. Use the terminal paste shortcut."), "INFO", 3500);
             auto && title_line = GenerateBanner(NORMAL, *focused_container);
             if (std::ranges::distance(table_detail::range(title_line)) != banner)
                 throw std::logic_error("Expectation disappointed.");

@@ -776,6 +776,7 @@ void ccdb::ccdb::get_conn_input_watcher(const get_conn_input_watcher_context_t &
 
     while (running) {
         const auto ch = buffer.wait_for(50);
+        if (show_search && *show_search) clipboard.poll(paste);
         if (clipboard.timed_out() && search_view) search_view->paste_unavailable = true;
         if (!ch) {
             expire_sequence();

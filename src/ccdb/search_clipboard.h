@@ -7,6 +7,10 @@
 #include "utils/binary.h"
 #include "ccdb/search_editor.h"
 
+#ifndef __WINDOWS_MSVC_BUILD__
+#include "desktop_clipboard.h"
+#endif
+
 namespace ccdb::search_editor {
     class Clipboard {
         using Clock = std::chrono::steady_clock;
@@ -17,6 +21,11 @@ namespace ccdb::search_editor {
         bool overflow = false;
         static constexpr std::size_t max_bytes = 100000;
 
+#ifndef __WINDOWS_MSVC_BUILD__
+        using Desktop = detail::DesktopClipboard<max_bytes>;
+        std::shared_ptr<Desktop::Result> local;
+#endif
+
     public:
         static void copy(const std::u32string &text) {
             copy(utf8::utf32to8(text));
@@ -24,17 +33,40 @@ namespace ccdb::search_editor {
 
         static void copy(std::string_view bytes) {
             if (bytes.size() <= max_bytes) {
+#ifndef __WINDOWS_MSVC_BUILD__
+                if (!bytes.empty()) Desktop::copy(bytes);
+#endif
                 const auto osc = "\033]52;c;" + utils::base64::base64_encode(bytes) + "\007";
                 std::cout << osc << std::flush;
             }
         }
 
         void request_paste() {
+#ifndef __WINDOWS_MSVC_BUILD__
+            local = Desktop::read();
+#endif
             deadline = Clock::now() + std::chrono::seconds(5);
             std::cout << "\033]52;c;?\007" << std::flush;
         }
 
-        void cancel() { deadline = {}; }
+        void cancel() {
+            deadline = {};
+#ifndef __WINDOWS_MSVC_BUILD__
+            local.reset();
+#endif
+        }
+
+        template<class Paste>
+        void poll(Paste paste) {
+#ifndef __WINDOWS_MSVC_BUILD__
+            if (!local || Clock::now() > deadline) return;
+            auto text = local->take();
+            if (!text.empty()) {
+                cancel();
+                paste(text);
+            }
+#endif
+        }
 
         bool timed_out() {
             if (deadline == Clock::time_point{} || Clock::now() <= deadline) return false;
@@ -69,16 +101,21 @@ namespace ccdb::search_editor {
             else if (payload.starts_with("52;;")) payload.remove_prefix(4);
             else return true;
             if (Clock::now() > deadline) return true;
-            cancel();
             std::u32string text;
             if (!overflow) {
                 try {
                     const auto bytes = utils::base64::base64_decode(payload);
-                    if (bytes.size() <= max_bytes) text = single_line(bytes);
+                    if (bytes.size() <= max_bytes && bytes.find('\0') == std::string::npos
+                        && utf8::is_valid(bytes.begin(), bytes.end()))
+                        text = single_line(bytes);
                 } catch (const std::invalid_argument &) {
                     // Denied or malformed response. Preserve the user's selection.
                 }
             }
+#ifndef __WINDOWS_MSVC_BUILD__
+            if (text.empty()) return true; // Other readers may still succeed.
+#endif
+            cancel();
             paste(text);
             return true;
         }

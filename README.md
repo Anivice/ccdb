@@ -226,11 +226,16 @@ at the cursor or replaces the selection. To bind Insert to paste instead, set
 shortcut works independently. Bracketed paste converts line breaks and tabs
 to spaces so a paste cannot submit a command.
 
-ccdb uses OSC 52 for clipboard access on every platform, including SSH and
-containers. Copies and paste requests depend on your terminal and any
-multiplexer allowing clipboard writes and reads respectively. If reads are
-blocked, use your terminal's paste shortcut. ccdb accepts up to 100,000 UTF-8
-bytes per OSC 52 transfer.
+ccdb sends OSC 52 clipboard requests on every platform. On Linux it also
+tries Wayland (`wl-copy` and `wl-paste` from `wl-clipboard`) and X11
+(`xclip` and `xsel`). These utilities are optional. Copy sends the text to
+all available destinations. Paste uses the first valid, nonempty text
+response. Transfers are limited to 100,000 UTF-8 bytes.
+
+Over SSH or in a container, OSC 52 targets the terminal's clipboard if
+permitted. Linux utilities can also access any graphical session reachable
+from the process, which may have a different clipboard. The terminal's own
+paste shortcut remains available if clipboard reads fail.
 
 Press Tab twice to list candidates in a command,
 this will list all the available candidates like proxy endpoints or groups,
