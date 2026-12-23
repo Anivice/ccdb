@@ -736,11 +736,19 @@ void ccdb::ccdb::get_connections(const std::vector<std::string>& command_vector)
                     buffer = {ss.str()};
                 }
             break;
-            case FOCUSED_ON_NON_PRESENCE:
-                buffer = {sprint("Connection ", current_focus.connection_data.host, " not present, deleted")};
+            case FOCUSED_ON_NON_PRESENCE: {
+                std::string host = current_focus.connection_data.host;
+                while (!host.empty() && host.front() == ' ') host.erase(host.begin());
+                while (!host.empty() && host.back() == ' ') host.pop_back();
+                buffer = {sprint("Connection ", host, " not present, deleted")};
+            }
             break;
-            case KILL:
-                buffer = {sprint("Closing ", current_focus.connection_data.host, "...")};
+            case KILL:{
+                std::string host = current_focus.connection_data.host;
+                while (!host.empty() && host.front() == ' ') host.erase(host.begin());
+                while (!host.empty() && host.back() == ' ') host.pop_back();
+                buffer = {sprint("Closing ", host, "...")};
+            }
             break;
             }
             return buffer;

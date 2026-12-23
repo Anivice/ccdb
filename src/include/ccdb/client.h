@@ -376,12 +376,11 @@ namespace ccdb
         struct continuous_table_state_t {
             struct notice_t {
                 String text;
+                String foreground;
                 int timeout;
                 std::chrono::steady_clock::time_point since;
             };
-            bool banner_enabled;
             std::vector<notice_t> notices;
-            String displayed_notice;
             String previous_command;
             int previous_cursor = -1;
             std::vector<String> base_args;
@@ -395,13 +394,13 @@ namespace ccdb
             HashType active_id;
             SearchMatches search_matches;
             std::vector<std::string_view> focus_lines;
-            explicit continuous_table_state_t(bool enabled) : banner_enabled(enabled) {}
             void show_info(std::string_view, std::string_view, int timeout = -1);
             void clear_completion();
             const std::vector<String> & parse_command(const String &);
-            std::string_view notification();
+            bool notice_expired() const;
+            print_table_context_t::notification_t notification();
             void set_active_focus(std::string_view);
-            void complete_command(String, bool &, const CommandAutoCompleteType &,
+            void complete_command(String, const CommandAutoCompleteType &,
                                   std::atomic_int &, std::atomic_int &, ccdb_atomic_t<std::u32string> &);
             static std::pair<int, String> external_banner(const String &);
         };

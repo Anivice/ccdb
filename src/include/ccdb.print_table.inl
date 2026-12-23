@@ -206,13 +206,8 @@ std::string ccdb::print_table(Titles && titles, Rows && data, const print_table_
             if (end == std::string_view::npos) break;
             external.remove_prefix(end + 1);
         }
-        bool first_banner = true;
         for (auto && banner : banner_lines)
-        {
-            print_banner(first_banner && !context.first_banner_override.empty()
-                             ? context.first_banner_override : std::string_view(text(banner)));
-            first_banner = false;
-        }
+            print_banner(text(banner));
 
         print_line(top_border, border_style);
         print_line(column_index_line, border_style);

@@ -91,14 +91,10 @@ using namespace ccdb::utils;
 
 void ccdb::ccdb::continuous_table_state_t::show_info(std::string_view msg, std::string_view level, int timeout)
 {
-    if (!banner_enabled) return;
-    String text;
-    text.reserve(level.size() + msg.size() + 4);
-    text += '[';
-    text += level;
-    text += "]: ";
-    text += msg;
-    notices.push_back({std::move(text), timeout, std::chrono::steady_clock::now()});
+    if (msg.empty()) return;
+    auto foreground = level == "ERROR" ? color::color(5,0,0)
+        : level == "WARNING" ? color::color(5,5,0) : color::color(5,5,5);
+    notices.push_back({String(msg), std::move(foreground), timeout, std::chrono::steady_clock::now()});
 }
 
 void ccdb::ccdb::continuous_table_state_t::clear_completion()
@@ -142,7 +138,7 @@ void ccdb::ccdb::continuous_table_state_t::set_active_focus(std::string_view nex
         color += focus_color;
 }
 
-void ccdb::ccdb::continuous_table_state_t::complete_command(String command_input, bool & on_display,
+void ccdb::ccdb::continuous_table_state_t::complete_command(String command_input,
     const CommandAutoCompleteType & CommandAutoComplete, std::atomic_int & tab_suggestion_requested,
     std::atomic_int & cursor_position, ccdb_atomic_t<std::u32string> & search_content_buffer)
 {
@@ -209,27 +205,27 @@ void ccdb::ccdb::continuous_table_state_t::complete_command(String command_input
         suggestion_text += ' ';
     }
     show_info(sprint("(Tab suggestion: ") + suggestion_text + ")", "INFO", 60000);
-    on_display = false;
     suggestion = (suggestion + 1) % static_cast<int>(suggestions.size());
 }
 
 
-std::string_view ccdb::ccdb::continuous_table_state_t::notification()
+bool ccdb::ccdb::continuous_table_state_t::notice_expired() const
 {
-    while (!notices.empty())
+    if (notices.empty()) return false;
+    const auto & notice = notices.front();
+    const auto duration = notice.timeout <= 0 ? 3000 / notices.size() : notice.timeout;
+    return std::chrono::steady_clock::now() - notice.since >= std::chrono::milliseconds(duration);
+}
+
+ccdb::print_table_context_t::notification_t ccdb::ccdb::continuous_table_state_t::notification()
+{
+    if (notice_expired())
     {
-        const auto now = std::chrono::steady_clock::now();
-        const auto & notice = notices.front();
-        const auto duration = notice.timeout <= 0 ? static_cast<int64_t>(3000 / notices.size()) : notice.timeout;
-        if (std::chrono::duration_cast<std::chrono::milliseconds>(now - notice.since).count() < duration)
-            break;
         notices.erase(notices.begin());
-        if (!notices.empty()) notices.front().since = now;
+        if (!notices.empty()) notices.front().since = std::chrono::steady_clock::now();
     }
-    // Preserve this frame's message if commands clear or append notices later.
-    if (notices.empty()) displayed_notice.clear();
-    else if (displayed_notice != notices.front().text) displayed_notice = notices.front().text;
-    return displayed_notice;
+    if (notices.empty()) return {};
+    return {notices.front().text, notices.front().foreground};
 }
 
 std::pair<int, std::string> ccdb::ccdb::continuous_table_state_t::external_banner(const String & banner_command)

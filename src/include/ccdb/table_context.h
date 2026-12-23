@@ -64,9 +64,12 @@ namespace ccdb
         int horizontal_offset = 0; // Display columns skipped at the left edge.
         std::atomic_int * max_horizontal_offset = nullptr; // Also enables horizontal clipping in frame mode.
         output_mode_t output_mode = output_mode_t::frame;
-        // Borrowed banner overrides; valid for the duration of print_table().
+        // Borrowed text and styles; valid for the duration of print_table().
         std::string_view external_banner;
-        std::string_view first_banner_override;
+        struct notification_t {
+            std::string_view text;
+            std::string_view foreground;
+        } notification{};
         int row_offset = 0; // Data rows skipped at the top.
         std::atomic_int * max_row_offset = nullptr;
         const OverrideColorType * row_colors = nullptr; // Zero-based data row indices.

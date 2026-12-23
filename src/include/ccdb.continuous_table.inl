@@ -59,7 +59,7 @@ void ccdb::continuous_table(const int banner, const std::vector<bool>& do_col_hi
         .skip_frame = false
     };
 
-    continuous_table_state_t state(banner != 0);
+    continuous_table_state_t state;
     for (const auto & name : CommandMap | std::views::keys) state.command_names.emplace_back(name);
     const auto get_frame = [&] { return continuous_table_state_t::external_banner(banner_command); };
     int start_line = 5 + banner;
@@ -97,10 +97,10 @@ void ccdb::continuous_table(const int banner, const std::vector<bool>& do_col_hi
                                &pause_input_watcher, &show_search, &search_content_buffer, &cursor_position, &search_focus_move_,
                                &tab_suggestion_requested, &reset_completion, &search_view, &right_click_y});
 
-    const auto show_info = [&](std::string_view msg, std::string_view level, int timeout = -1) {
+    const auto show_info = [&](const std::string_view msg, const std::string_view level, const int timeout = -1) {
         state.show_info(msg, level, timeout);
     };
-    const auto set_active_focus = [&](std::string_view id) { state.set_active_focus(id); };
+    const auto set_active_focus = [&](const std::string_view id) { state.set_active_focus(id); };
     const auto * focused_container = &RememberFocus(nullptr);
     const auto show_banner = [&](const message_type_t type) {
         auto && lines = GenerateBanner(type, *focused_container);
@@ -245,9 +245,7 @@ void ccdb::continuous_table(const int banner, const std::vector<bool>& do_col_hi
             }
 
             if (search_view.paste_unavailable.exchange(false) && show_search)
-                show_info("No OSC 52 clipboard text received. Use the terminal paste shortcut.", "INFO", 3500);
-            const auto notification = state.notification();
-            bool on_display = !state.notices.empty();
+                show_info(sprint("No OSC 52 clipboard text received. Use the terminal paste shortcut."), "INFO", 3500);
             auto && title_line = GenerateBanner(NORMAL, *focused_container);
             if (std::ranges::distance(table_detail::range(title_line)) != banner)
                 throw std::logic_error("Expectation disappointed.");
@@ -378,7 +376,7 @@ void ccdb::continuous_table(const int banner, const std::vector<bool>& do_col_hi
                 if (auto command_input = utf8::utf32to8(search_content_buffer.get());
                     !CommandMap.empty() && !command_input.empty() && command_input.front() == ':')
                 {
-                    state.complete_command(std::move(command_input), on_display, CommandAutoComplete,
+                    state.complete_command(std::move(command_input), CommandAutoComplete,
                                            tab_suggestion_requested, cursor_position, search_content_buffer);
                 }
 
@@ -403,8 +401,9 @@ void ccdb::continuous_table(const int banner, const std::vector<bool>& do_col_hi
                         {
                             if (const auto cmd = CommandMap.find(vec.front());cmd != CommandMap.end())
                             {
-                                if (const auto msg = cmd->second(content, vec, &compliment_data); !msg.empty())
+                                if (const auto msg = cmd->second(content, vec, &compliment_data); !msg.empty()) {
                                     show_info(msg, "INFO");
+                                }
                                 command_executed = true;
                             } else {
                                 show_info(sprint("Unknown command"), "ERROR");
@@ -449,7 +448,7 @@ void ccdb::continuous_table(const int banner, const std::vector<bool>& do_col_hi
                     .max_horizontal_offset = &max_leading_spaces_,
                     .output_mode = print_table_context_t::output_mode_t::frame,
                     .external_banner = banner_content,
-                    .first_banner_override = notification,
+                    .notification = state.notification(),
                     .row_offset = requested_offset,
                     .max_row_offset = &max_skip_lines_,
                     .row_colors = color_code_overrides,
@@ -523,7 +522,7 @@ void ccdb::continuous_table(const int banner, const std::vector<bool>& do_col_hi
                     || skip_due_to_shrink
                     || local_space_pressed != space_pressed_
                     || local_tab_suggestion != tab_suggestion_requested
-                    || (!on_display && !state.notices.empty()) // not on display, and has notifications
+                    || state.notice_expired()
                 )
                 {
                     if (window_size_change || (ENABLE_CLEAR_ON_SHRINK && skip_due_to_shrink

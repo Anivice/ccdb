@@ -320,21 +320,128 @@ std::u32string ccdb::table_detail::table_frame_formatter_t::format_search_line(c
     return { static_cast<std::u32string::size_type>(context_.terminal_width), ' ', std::u32string::allocator_type() };
 }
 
+namespace {
+    struct notification_box_t {
+        int width = 0;
+        std::vector<std::string> rows;
+    };
+
+    notification_box_t make_notification_box(const ccdb::print_table_context_t & context)
+    {
+        const auto & notice = context.notification;
+        const int columns = context.terminal_width * 1223 / 10000 - 2;
+        const int rows = context.terminal_height - 4;
+        if (notice.text.empty() || columns < 1 || rows < 1) return {};
+
+        struct line_t {
+            std::u32string text;
+            int width = 0;
+        };
+        std::vector<line_t> lines(1);
+        for (auto c : strip_color(ccdb::table_detail::decode(notice.text)))
+        {
+            if (c == U'\t') c = U' ';
+            if (c != U'\n' && (c < 32 || (c >= 127 && c < 160))) continue;
+            const int width = c == U'\n' ? 0 : UnicodeDisplayWidth::get_width(c);
+            if (c == U'\n' || lines.back().width + width > columns)
+            {
+                if (static_cast<int>(lines.size()) == rows || width > columns)
+                {
+                    auto & last = lines.back();
+                    const int dots = std::min(3, columns);
+                    while (last.width + dots > columns) {
+                        last.width -= UnicodeDisplayWidth::get_width(last.text.back());
+                        last.text.pop_back();
+                    }
+                    last.text.append(dots, U'.');
+                    last.width += dots;
+                    break;
+                }
+                lines.emplace_back();
+                if (c == U'\n') continue;
+            }
+            lines.back().text += c;
+            lines.back().width += width;
+        }
+
+        int inner = 1;
+        for (const auto & line : lines) inner = std::max(inner, line.width);
+        notification_box_t box;
+        box.width = inner + 2;
+        const auto style = ccdb::color::no_color() + ccdb::color::bg_color(0,0,0)
+            + std::string(notice.foreground);
+        const auto edge = utf8::utf32to8(std::u32string(inner, U'─'));
+        box.rows.push_back(style + "┌" + edge + "┐");
+        for (const auto & line : lines)
+            box.rows.push_back(style + "│" + utf8::utf32to8(line.text)
+                + std::string(inner - line.width, ' ') + "│");
+        box.rows.push_back(style + "└" + edge + "┘");
+        return box;
+    }
+
+    // The scrollbar has already been emitted. Keep the final screen cell and
+    // replay its SGR styling after the box, even when the row is highlighted.
+    std::string overlay_notification(std::string_view line, int columns,
+        const notification_box_t & box, std::size_t row)
+    {
+        const int left = columns - 1 - box.width;
+        const int right = columns - 1;
+        std::string prefix, styles, suffix;
+        int position = 0;
+        std::string * target = nullptr;
+        while (!line.empty())
+        {
+            if (line.starts_with("\033[")) {
+                if (position >= columns) break;
+                const auto end = line.find('m');
+                if (end == std::string_view::npos) break;
+                const auto sgr = line.substr(0, end + 1);
+                if (position < left) prefix += sgr;
+                styles += sgr;
+                line.remove_prefix(end + 1);
+                continue;
+            }
+            auto it = line.begin();
+            const auto c = utf8::next(it, line.end());
+            const int width = UnicodeDisplayWidth::get_width(c);
+            if (width > 0) {
+                target = position + width <= left ? &prefix : position >= right && position + width <= columns ? &suffix : nullptr;
+                // Blank the exposed half of a wide glyph crossing either edge.
+                if (position < left && position + width > left) prefix += ' ';
+                position += width;
+            }
+            if (target) target->append(line.begin(), it);
+            line.remove_prefix(it - line.begin());
+            if (position > columns) break;
+        }
+        if (position < left) prefix.append(left - position, ' ');
+        return prefix + box.rows[row] + ccdb::color::no_color()
+            + (suffix.empty() ? " " : styles + suffix);
+    }
+}
+
 std::string ccdb::table_detail::table_frame_formatter_t::format(std::string_view frame_text,
     const int row_count, const int row_offset, const int row_end, const int matches) const
 {
     if (frame_text.empty()) return {};
     const auto count = std::ranges::count(frame_text, '\n') + (frame_text.back() != '\n');
     const auto scrollbar = decode(generate_linear_handle(row_count, row_offset, row_end, static_cast<int>(count)));
+    const auto box = make_notification_box(context_);
     std::ostringstream output;
     std::size_t index = 0;
     while (!frame_text.empty() && index < scrollbar.size())
     {
         const auto end = frame_text.find('\n');
         const auto line = frame_text.substr(0, end);
-        const int padding = context_.terminal_width - UnicodeDisplayWidth::get_width(strip_color(std::string(line))) - 1;
-        output << utf8::utf32to8({scrollbar[index++]}) << line << color::no_color()
-               << std::string(std::max(padding, 0), ' ') << '\n';
+        output << utf8::utf32to8({scrollbar[index]});
+        if (index >= 1 && index <= box.rows.size()) {
+            output << overlay_notification(line, context_.terminal_width - 1, box, index - 1)
+                   << color::no_color() << '\n';
+        } else {
+            const int padding = context_.terminal_width - UnicodeDisplayWidth::get_width(strip_color(std::string(line))) - 1;
+            output << line << color::no_color() << std::string(std::max(padding, 0), ' ') << '\n';
+        }
+        ++index;
         if (end == std::string_view::npos) break;
         frame_text.remove_prefix(end + 1);
     }
