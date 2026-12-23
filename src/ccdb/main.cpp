@@ -70,7 +70,7 @@ namespace
         { .short_name = 'Q', .long_name = "quiet", .argument_required = false, .description = "No banner or version info on start" },
 #ifdef ENABLE_CRASH_CATCHER
         { .short_name = -1,  .long_name = "backtrace", .argument_required = false, .description = "Load symbol table for CCDB" },
-        { .short_name = -1,  .long_name = "feedBacktrace", .argument_required = false, .description = "Print a symbol trace from CCDB crash report, requires `--backtrace`" },
+        { .short_name = -1,  .long_name = "feedBacktrace", .argument_required = false, .description = "Print a symbol trace from a CCDB crash report" },
 #endif //ENABLE_CRASH_CATCHER
     };
 #ifndef __STATIC_MUSL__
@@ -133,161 +133,94 @@ namespace
 #endif //__STATIC_MUSL__
     }
 
-    std::string addr2line(const std::string & path, const std::string & name)
+    // Resolve a module's frames together. Only use local module paths, and pass
+    // every argument separately so that trace contents never become shell code.
+    void resolve_frames(const std::string &module, const std::map<uint64_t, std::vector<size_t>> &frames,
+                        std::vector<std::string> &lines)
     {
-        for (int i = 0; i < 5; i++)
-        {
-            std::string exec = "addr2line --demangle -f -p -a -e \"";
-            exec += path;
-            exec +=  "\" -s ";
-            exec += name;
-            if (auto addr2line_res = utils::exec_command2("/bin/sh", "", "-c", exec);
-                addr2line_res.exit_status == 0)
-            {
-                while (!addr2line_res.fd_stdout.empty() && addr2line_res.fd_stdout.back() == '\n')
-                    addr2line_res.fd_stdout.pop_back();
-                return addr2line_res.fd_stdout;
-            }
+        std::vector<std::string> args{"-c", R"(exec addr2line -C -f -p -s -e "$@")", "addr2line", module};
+        for (const auto &[address, indices] : frames) {
+            std::ostringstream hex;
+            hex << "0x" << std::hex << address;
+            args.push_back(hex.str());
         }
+        const auto result = utils::exec_command_("/bin/sh", args, "", true);
+        if (result.exit_status != 0) return;
 
-        return { };
+        std::istringstream output(result.fd_stdout);
+        for (const auto &[address, indices] : frames) {
+            std::string info;
+            if (!std::getline(output, info)) break;
+            if (info.empty() || info.starts_with("??")) continue;
+            for (const auto i : indices) lines[i] = info;
+        }
     }
 
-#ifndef __STATIC_MUSL__
     void runFeedBacktrace()
-#else //__STATIC_MUSL__
-    void runFeedBacktrace(const std::string & path)
-#endif //__STATIC_MUSL__
     {
-#ifndef __STATIC_MUSL__
-        if (ccdb::init_crash_report.flatSymbolicTable.empty() ||
-                ccdb::init_crash_report.landmark_addr_in_symbol_map == UINT64_MAX)
-        {
-            utils::print<utils::is_error>("No symbol table provided\n");
-        }
-#endif //__STATIC_MUSL__
-
-        using InfoType =  std::vector<std::pair <uint64_t, std::string >>;
-        std::vector<std::pair<uint64_t, InfoType >> backtraces;
-        uint64_t landmark_addr = 0;
-        {
-            const std::regex r(R"(landmark: 0x([0-9|A-F]+))");
-            const std::regex addr(R"(0x([0-9|A-F]+)(?: \#.*)?)");
-            const std::regex tr(R"(================ THREAD ([\d]+) ================)");
-            std::string line;
-            while (std::getline(std::cin, line))
-            {
-                line = Readline::remove_leading_and_tailing_spaces(line);
-                if (std::smatch sm; std::regex_search(line, sm, tr)) {
-                    const auto & str = sm[1].str();
-                    backtraces.emplace_back(std::strtoul(str.c_str(), nullptr, 16), InfoType{});
-                }
-
-                if (std::smatch sm; std::regex_search(line, sm, addr)) {
-                    const auto & str = sm[1].str();
-                    backtraces.back().second.emplace_back(
-                        std::strtoul(str.c_str(), nullptr, 16), line);
-                }
-
-                if (std::smatch sm; !backtraces.empty() && std::regex_search(line, sm, r)) {
-                    const auto & landmark = sm[1].str();
-                    landmark_addr = std::strtoul(landmark.c_str(), nullptr, 16);
-                }
+        std::vector<std::string> lines;
+        uint64_t landmark = 0;
+        for (std::string line; std::getline(std::cin, line);) {
+            if (line.starts_with("landmark: ")) {
+                landmark = std::strtoull(line.c_str() + 10, nullptr, 16);
+                continue;
             }
+            if (!line.empty() && !line.starts_with("================ LANDMARK"))
+                lines.push_back(std::move(line));
         }
 
-        const auto result =
+        std::map<std::string, std::map<uint64_t, std::vector<size_t>>> modules;
+        std::vector<std::string> prefixes(lines.size());
+        size_t frame = 0;
 #ifndef __STATIC_MUSL__
-            utils::getenv("DO_NOT_USE_ADDR2LINE") == "true" ? false :
-#endif //__STATIC_MUSL__
-            utils::exec_command2("/bin/sh", "addr2line --help").exit_status == 0;
+        const auto &report = ccdb::init_crash_report;
+        const auto ccdb_module = std::ranges::find_if(report.flatObjectRuntimeTable, [](const auto &obj) {
+            return std::filesystem::path(obj.name).filename() == "libccdb.so";
+        });
+#endif
+        for (size_t i = 0; i < lines.size(); ++i) {
+            auto &line = lines[i];
+            if (line.starts_with("================ THREAD ")) frame = 0;
+            if (!line.starts_with("0x")) continue;
+            prefixes[i] = "  #" + std::to_string(frame++) + " -> ";
+            const uint64_t ip = std::strtoull(line.c_str(), nullptr, 16);
 #ifndef __STATIC_MUSL__
-        const auto it = std::ranges::find_if(ccdb::init_crash_report.flatObjectRuntimeTable,
-            [](const auto & obj)->bool
-            {
-                if (std::string(obj.name).find("libccdb.so") != std::string::npos)
-                {
-                    return true;
-                }
-
-                return false;
-            });
-#else //__STATIC_MUSL__
-        if (!result) throw std::runtime_error("Cannot find addr2line");
-#endif //__STATIC_MUSL__
-
-        std::map <uint64_t, std::string> backtraces_lines;
-        for (const auto & [tid, vec] : backtraces)
-        {
-            utils::print("\n================ THREAD (", tid, ") ================\n");
-            for (uint64_t i = 0; i < vec.size(); i++)
-            {
-                if (vec[i].second.find("landmark") != std::string::npos) break;
-                {
-                    const thread_local std::regex has_external_lib_reg(R"(0x[0-9|A-F]+ \#(.*)\: (0x[0-9|A-F]+))");
-                    const auto frame = static_cast<int64_t>(vec[i].first);
-#ifndef __STATIC_MUSL__
-                    const ccdb::init_crash_report_t::flatSymbolicTable_t * sym_name = nullptr;
-                    if (frame >= 0)
-                    {
-                        sym_name = ccdb::GetBacktrace(ccdb::init_crash_report.flatSymbolicTable.data(),
-                           ccdb::init_crash_report.flatSymbolicTable.size(), frame);
+            // The recorded IP belongs to the crashed process. Undo its load
+            // bias using the same landmark from the embedded symbol table.
+            if (landmark && report.landmark_addr_in_symbol_map != UINT64_MAX &&
+                ccdb_module != report.flatObjectRuntimeTable.end()) {
+                const uint64_t address = ip - landmark + report.landmark_addr_in_symbol_map;
+                const uint64_t start = ccdb_module->symval - ccdb_module->symoff;
+                if (address >= start && address - start < ccdb_module->size) {
+                    modules[ccdb_module->name][address].push_back(i);
+                    if (const auto *symbol = ccdb::GetBacktrace(report.flatSymbolicTable.data(),
+                            report.flatSymbolicTable.size(), address)) {
+                        line = demangle(symbol->name) + " + " + std::to_string(address - symbol->symval);
                     }
-
-                    if (sym_name)
-                    {
-#endif //__STATIC_MUSL__
-                        std::string info;
-#ifndef __STATIC_MUSL__
-                        if (result && it != ccdb::init_crash_report.flatObjectRuntimeTable.end())
-#endif //__STATIC_MUSL__
-                        {
-                            std::stringstream ss; ss << std::hex << frame;
-                            info = addr2line(
-#ifndef __STATIC_MUSL__
-                                it->name
-#else //__STATIC_MUSL__
-                                path
-#endif //__STATIC_MUSL__
-                                , "0x" + ss.str());
-                        }
-
-#ifndef __STATIC_MUSL__
-                        if (info.empty() || info.find("??") != std::string::npos) // no info or addr2line has found nothing
-                        {
-                            std::stringstream ss_;
-                            ss_ << std::setw(16) << std::hex << std::setfill('0') << frame << ": " << demangle(sym_name->name);
-                            info = ss_.str();
-                        }
-#endif //__STATIC_MUSL__
-
-                        const auto line = utils::sprint("  #", std::setw(6), std::setfill('0'), std::dec, i, " -> ", info, "\n");
-                        backtraces_lines.emplace(i, line);
-#ifndef __STATIC_MUSL__
-                    }
-                    else if (std::smatch sm; result && std::regex_search(vec[i].second, sm, has_external_lib_reg))
-                    {
-                        const auto & libPath = sm[1].str();
-                        const auto & libAddr = sm[2].str();
-                        if (const auto info = addr2line(libPath, libAddr); !info.empty()) {
-                            const auto line = utils::sprint("  #", std::setw(6), std::setfill('0'), std::dec, i, " -> ", info, "\n");
-                            backtraces_lines.emplace(i, line);
-                        } else {
-                            backtraces_lines.emplace(i, vec[i].second);
-                        }
-                    }
-#endif //__STATIC_MUSL__
+                    continue;
                 }
             }
 
-            const auto lines = backtraces_lines | std::views::values;
-            std::ranges::for_each(lines, [](const auto & s) {
-                std::cout << s << std::endl;
-            });
-            backtraces_lines.clear();
+            const auto name = line.find(" #");
+            const auto offset = line.rfind(": 0x");
+            if (name == std::string::npos || offset == std::string::npos || offset <= name + 2) continue;
+            const auto path = line.substr(name + 2, offset - name - 2);
+            for (const auto &obj : report.flatObjectRuntimeTable) {
+                if (path != obj.name || path == "/proc/self/exe") continue;
+                const auto address = std::strtoull(line.c_str() + offset + 2, nullptr, 16);
+                modules[path][address].push_back(i);
+                break;
+            }
+#else
+            modules["/proc/" + std::to_string(getpid()) + "/exe"][ip].push_back(i);
+#endif
         }
 
-        std::cout << std::flush << std::flush << std::flush << std::endl;
+        if (utils::getenv("DO_NOT_USE_ADDR2LINE") != "true") {
+            for (const auto &[path, frames] : modules) resolve_frames(path, frames, lines);
+        }
+        for (size_t i = 0; i < lines.size(); ++i)
+            std::cout << prefixes[i] << lines[i] << '\n';
     }
 
     std::string testBackend(const std::string & backend, const std::string & token)
@@ -444,17 +377,13 @@ main
 #ifdef ENABLE_CRASH_CATCHER
         const bool feedBacktrace = parsed.contains("feedBacktrace");
 
-        if (parsed.contains("backtrace")) {
+        if (parsed.contains("backtrace") || feedBacktrace) {
             init_backtrace(quiet);
         }
 
         if (feedBacktrace)
         {
-#ifndef __STATIC_MUSL__
             runFeedBacktrace();
-#else //__STATIC_MUSL__
-            runFeedBacktrace(*argv);
-#endif //__STATIC_MUSL__
             return EXIT_SUCCESS;
         }
 #endif

@@ -155,7 +155,13 @@ void ccdb::ccdb::fork_and_execute(const std::vector<std::string> & command_vecto
         // jq.clear();
 
         std::thread T0([&] {
-            (void)handler(ccdb_vector);
+            try {
+                (void)handler(ccdb_vector);
+            } catch (const std::exception &e) {
+                std::cerr << e.what() << std::endl;
+                _exit(EXIT_FAILURE);
+            }
+            std::cout.flush();
             finished.push(1);
         });
 
@@ -282,7 +288,8 @@ void ccdb::ccdb::fork_and_execute(const std::vector<std::string> & command_vecto
                 out.close();
             }
         } else {
-            print<is_error>(status.fd_stderr, (!status.fd_stderr.empty() && status.fd_stderr.back() == '\n') ? "" : "\n");
+            if (status.fd_stderr.ends_with('\n')) status.fd_stderr.pop_back();
+            throw std::runtime_error(status.fd_stderr.empty() ? "Command failed" : status.fd_stderr);
         }
     }
 }
@@ -357,17 +364,14 @@ bool ::ccdb::ccdb::commandProcessor(const std::vector<std::string> & command_vec
             return commandMatchesRegexCompiled.dispatch(command_string, command_vector);
         }
         catch (std::invalid_argument &) {
-            print<is_error>("Unknown command `", command_string, "` or invalid syntax\n");
+            throw std::runtime_error(sprint("Unknown command `", command_string, "` or invalid syntax"));
         }
-        catch (std::exception & e) {
-            print<is_error>(e.what(), "\n");
-            if (execute_and_no_interactive) throw std::runtime_error("");
-            if (backend_instance.force_quit) return false;
-        }
-    } catch (std::exception & e) {
-        std::cerr << e.what() << std::endl;
-    }
-    catch (...) {
+    } catch (const std::exception &e) {
+        if (!interactive) throw;
+        print<is_error>(e.what(), "\n");
+        if (backend_instance.force_quit) return false;
+    } catch (...) {
+        if (!interactive) throw std::runtime_error(sprint("Unknown exception"));
         print<is_error>("Unknown exception\n");
     }
 
@@ -858,14 +862,6 @@ void ccdb::ccdb::init()
         sim::color_scheme = sim::RAINBOW_DISTINCT;
     }
 
-    // const auto ret = exec_command("/bin/sh", "jq --version >/dev/null 2>/dev/null\n");
-    // if (!utils::getenv("JQ").empty()) {
-    //     jq = utils::getenv("JQ");
-    // }
-    // else if (ret.exit_status == 0) {
-    //     jq = "jq";
-    // }
-
     if (const auto pager = utils::getenv("PAGER"); is_less_available() || !pager.empty())
     {
         if (pager.empty()) {
@@ -879,15 +875,17 @@ void ccdb::ccdb::init()
 #endif //__WINDOWS_MSVC_BUILD__
     // Interactive completion needs the initial proxy numbers. One-shot commands
     // acquire their own data only after aliases and pipelines are resolved.
-    if (!execute_and_no_interactive) {
+    if (interactive) {
         backend_instance.start_continuous_updates();
         refresh_proxies();
     }
 
-    auto live_command = [this](auto handler) {
-        return [this, handler](const std::vector<std::string> &args) {
-            backend_instance.start_continuous_updates();
-            return handler(args);
+    // Keep live commands in the dispatcher for aliases and pipelines, but
+    // never install a handler that can start terminal workers in one-shot mode.
+    auto live_command = [this](handler_t handler) -> handler_t {
+        if (interactive) return handler;
+        return [](const auto &) -> bool {
+            throw std::runtime_error(sprint("This command requires an interactive terminal."));
         };
     };
 
@@ -982,24 +980,24 @@ void ccdb::ccdb::init()
 
     commandMatches.emplace_back("closeConnections", [this](const auto &) {
         if (!backend_instance.close_all_connections()) {
-            if (execute_and_no_interactive) throw std::runtime_error(sprint("Failed to close all connections"));
+            throw std::runtime_error(sprint("Failed to close all connections"));
         }
         return true;
     });
 
-    commandMatches.emplace_back("restartContinuousUpdates", [this](const auto &)
+    commandMatches.emplace_back("restartContinuousUpdates", live_command([this](const auto &)
     {
         backend_instance.stop_continuous_updates();
         backend_instance.start_continuous_updates();
         return true;
-    });
+    }));
 
     commandMatches.emplace_back("clearFilter", [this](const auto &) { clear_filter(); return true; });
     commandMatches.emplace_back("reload(?: .*)?", [this](const auto &command_vector) { reload(command_vector); return true; });
     commandMatches.emplace_back("apply", [this](const auto &) { apply(); return true; });
     commandMatches.emplace_back("get memory info", [this](const auto &)
     {
-        const auto usage = execute_and_no_interactive
+        const auto usage = !interactive
             ? backend_instance.memory_sample()
             : backend_instance.current_memory_in_use_by_mihomo.load(std::memory_order_relaxed);
         std::cout << value_to_size(usage) << std::endl;
@@ -1137,23 +1135,10 @@ ccdb::ccdb::ccdb(const std::string &backend, const std::string &token, std::stri
 
 ccdb::ccdb::ccdb(const std::string &backend, const std::string &token, std::string latency_url_,
     const std::vector<std::string> &cmd)
-    : backend_instance(backend, token), latency_url(std::move(latency_url_))
+    : backend_instance(backend, token), latency_url(std::move(latency_url_)), interactive(false)
 {
-    try {
-        execute_and_no_interactive = true;
-        init();
-        watcher.watcher_clear_disable = true;
-        less.clear();
-        // jq.clear();
-        (void)handler(cmd);
-    }
-    catch (std::exception & e) {
-        if (*e.what()) print<is_error>(e.what(), "\n");
-        exit(1);
-    }
-    catch (...)
-    {
-        print<is_error>("Unknown exception\n");
-        exit(1);
-    }
+    init();
+    watcher.watcher_clear_disable = true;
+    less.clear();
+    (void)handler(cmd);
 }

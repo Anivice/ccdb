@@ -40,6 +40,7 @@ namespace ccdb
         {
             uint64_t symval{};
             uint64_t symoff{};
+            uint64_t size{};
             char name[256]{};
         };
 

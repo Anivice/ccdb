@@ -53,7 +53,7 @@ void ccdb::ccdb::get_rules()
         auto now = std::chrono::steady_clock::now() - std::chrono::seconds(10);
 
         // -x/--execute: print one plain snapshot instead of entering the live view.
-        if (execute_and_no_interactive)
+        if (!interactive)
         {
             refresh_rules(table_vals, line_color_overrides);
             simple_print_table(table_titles, table_vals);

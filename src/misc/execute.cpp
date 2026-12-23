@@ -188,7 +188,8 @@ ccdb::utils::cmd_status ccdb::utils::exec_command_(
         const char *in_ptr = input.data();
         auto remaining  = static_cast<ssize_t>(input.size());
 
-        bool stdin_closed = false;
+        bool stdin_closed = input.empty();
+        if (stdin_closed) close(fd_stdin);
         bool stdout_closed = false;
         bool stderr_closed = false;
 
@@ -213,8 +214,8 @@ ccdb::utils::cmd_status ccdb::utils::exec_command_(
             }
 
             for (auto &p : fds) {
-                if (p.revents & (POLLERR | POLLHUP | POLLNVAL)) {
-                    // Keep the original priority over POLLIN/POLLOUT.
+                // A writer can exit while the pipe still contains output.
+                if ((p.revents & (POLLERR | POLLHUP | POLLNVAL)) && !(p.revents & POLLIN)) {
                     close(p.fd);
                     if (p.fd == fd_stdin)  stdin_closed = true;
                     if (p.fd == fd_stdout) stdout_closed = true;

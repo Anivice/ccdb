@@ -64,6 +64,19 @@ def check(build, home, server):
             assert json.loads(body) == expected, body
         return output
 
+    # Live commands must fail before any subscriber, display or input thread starts.
+    with (Path(home) / ".ccdbrc").open("a") as config:
+        config.write("\n[Alias]\nshowconn = get connection\n")
+    for command in ("get connection", "get connections hide 1,2", "showconn", "get log",
+                    "nload", "nload logcat", "restartContinuousUpdates", "get connection | cat"):
+        server.requests.clear()
+        result = subprocess.run(cli + ["--url", origin, "-x", command], env=env,
+                                input=b"", capture_output=True, timeout=5)
+        assert result.returncode == 1, (command, result)
+        assert result.stderr.count(b"requires an interactive terminal") == 1, (command, result)
+        assert not result.stdout and b"FATAL" not in result.stderr, (command, result)
+        assert [path for _, path, _, _ in server.requests] == ["/"], command
+
     run("set mode direct", "PATCH", "/configs", {"mode": "direct"})
     run("setRuleAffinity 1,enable 2,disable", "PATCH", "/rules/disable", {"1": False, "2": True})
     run("reload", "PUT", "/configs?force=true", {"path": "", "payload": ""})

@@ -58,7 +58,7 @@ void ccdb::ccdb::pager(const std::string &str, const bool override_less_check, b
         use_pager = true;
     }
 
-    if (use_pager)
+    if (interactive && use_pager)
     {
         if (const auto [fd_stdout, fd_stderr, exit_status]
                     = exec_command("/bin/sh", str, "-c", less);
@@ -73,7 +73,8 @@ void ccdb::ccdb::pager(const std::string &str, const bool override_less_check, b
 #else
 void ccdb::ccdb::pager(const std::string &str, const bool, bool)
 {
-    inferior_less(str);
+    if (interactive) inferior_less(str);
+    else std::cout << str << std::flush;
 }
 #endif //__WINDOWS_MSVC_BUILD__
 
@@ -115,14 +116,6 @@ bool ccdb::ccdb::is_connection_valid(const backend_communication_bridge::connect
     } catch(const std::exception& e) {
         std::cerr << e.what() << std::endl;
         return true; // pattern failed, show the result
-    }
-}
-
-void ccdb::ccdb::interactive_verification() const
-{
-    if (execute_and_no_interactive) {
-        print<is_error>("This command requires an interactive terminal.\n");
-        exit(1);
     }
 }
 

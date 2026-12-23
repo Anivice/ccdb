@@ -220,7 +220,6 @@ static ssize_t read_with_timeout(const int fd, void *buf, const size_t count, co
 
 void ccdb::ccdb::generic_input_watcher(const std::string &name, std::atomic_bool *running) const
 {
-    interactive_verification();
     auto sigint_status = watcher.make_status_watcher();
     thread_group child_workers;
 
@@ -526,7 +525,6 @@ void ccdb::ccdb::get_conn_input_watcher(const get_conn_input_watcher_context_t &
         tab_suggestion_requested,
         reset_completion ] = context;
 
-    interactive_verification();
 
     auto& running = *running_ptr;
     // auto& leading_spaces = *leading_spaces_ptr;

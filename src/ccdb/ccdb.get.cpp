@@ -516,8 +516,7 @@ void ccdb::ccdb::upgrade(const std::vector<std::string>& command_vector)
 #endif //APPIMAGE_BUILD
 #endif //__WINDOWS_MSVC_BUILD__
     else {
-        print<is_error>("Unknown command `", command_vector[1], "`\n");
-        if (execute_and_no_interactive) throw std::runtime_error("");
+        throw std::runtime_error(sprint("Unknown command `", command_vector[1], "`"));
     }
 }
 
@@ -648,16 +647,15 @@ void ccdb::ccdb::get_subinfo()
     auto get_info = [&]
     {
         if (clash_sublink.empty() && external_puller_command.empty()) {
-            utils::print<is_error>("No subscription link defined in the configuration file.\n");
-            utils::print<is_error>("Define the link as follows:\n\n",
+            throw std::runtime_error(sprint("No subscription link defined in the configuration file.\n",
+                "Define the link as follows:\n\n",
                 "[clash]\n"
                 "link = YOUR CLASH LINK\n\n",
                 "or, alternatively, use a command to pull info:\n"
                 "metricPullerCommand = YOUR COMMAND\n"
                 "\nTimeouts for both commands can be specified using\n"
                 "metricPullerCommandTimeOut = TIME OUT ms\n",
-                "In the configuration file ~/.ccdbrc\n");
-            if (execute_and_no_interactive) throw std::runtime_error("");
+                "In the configuration file ~/.ccdbrc"));
         }
         else
         {
@@ -723,8 +721,7 @@ void ccdb::ccdb::get_subinfo()
 
                 if (!result)
                 {
-                    utils::print<is_error>("Failed to pull info\n");
-                    return;
+                    throw std::runtime_error(sprint("No response from the subscription provider"));
                 }
 
                 auto [ total_uploaded, total_downloaded, quota, expire_unix_timestamp] = ball;
@@ -773,22 +770,26 @@ void ccdb::ccdb::get_subinfo()
                     << color::color(2,2,2,0,0,0)
                     << std::string(std::max(get_col_size() - static_cast<int>(col_ptr), (int)0), '#')
                     << color::no_color() << std::endl;
-            } catch (std::exception & e) {
-                std::cerr << e.what() << std::endl;
-                if (execute_and_no_interactive) throw std::runtime_error("");
+            } catch (const std::exception &e) {
+                throw std::runtime_error(sprint("Failed to pull info: ", e.what()));
             }
         }
     };
 
-    watcher.watcher_clear_disable = true;
-    get_info();
-    watcher.watcher_clear_disable = false;
+    const bool previous = watcher.watcher_clear_disable.exchange(true);
+    try {
+        get_info();
+    } catch (...) {
+        watcher.watcher_clear_disable = previous;
+        throw;
+    }
+    watcher.watcher_clear_disable = previous;
 }
 
 #endif //__WINDOWS_MSVC_BUILD__
 void ccdb::ccdb::get_config()
 {
-    if (execute_and_no_interactive) utils::print(backend_instance.get_config(), "\n");
+    if (!interactive) utils::print(backend_instance.get_config(), "\n");
     else pager(color_json(backend_instance.get_config()));
 }
 

@@ -83,13 +83,17 @@ namespace
 
     int callback(struct dl_phdr_info *info, size_t size, void *data)
     {
-        g_info_table_.emplace_back(g_info_t{
-            .base = info->dlpi_addr,
-            .offset = info->dlpi_addr - info->dlpi_phdr->p_vaddr,
-            .size = info->dlpi_phdr->p_memsz
-        });
-        std::memcpy(&g_info_table_.back().name, info->dlpi_name, std::min((uint64_t)sizeof(g_info_t::name),
-            async_strlen(info->dlpi_name)));
+        // dlpi_addr is the load bias. The first program header may be PT_PHDR.
+        for (int i = 0; i < info->dlpi_phnum; ++i) {
+            const auto &segment = info->dlpi_phdr[i];
+            if (segment.p_type != PT_LOAD || !(segment.p_flags & PF_X)) continue;
+            auto &entry = g_info_table_.emplace_back();
+            entry.base = info->dlpi_addr + segment.p_vaddr;
+            entry.offset = info->dlpi_addr;
+            entry.size = segment.p_memsz;
+            const char *name = *info->dlpi_name ? info->dlpi_name : "/proc/self/exe";
+            std::memcpy(entry.name, name, std::min<size_t>(sizeof(entry.name) - 1, async_strlen(name)));
+        }
         return 0;
     }
 
@@ -97,10 +101,10 @@ namespace
     {
         char nums[256] { };
         int off = 0;
-        while (num) {
+        do {
             nums[off++] = dictionary[num % base];
             num /= base;
-        }
+        } while (num);
 
         if (prefix) (void)write(fd, prefix, async_strlen(prefix));
         for (int i = off - 1; i >= 0; i--) {
@@ -195,7 +199,7 @@ namespace
                 }
             }
 
-            if (symbol_table)
+            if (symbol_table && landmark_in_sym != UINT64_MAX && found && presumed_offset == offset)
             {
                 if (const auto * literal = ccdb::GetBacktrace(symbol_table, symbol_table_size, ip - offset);
                     literal != nullptr)
@@ -312,52 +316,50 @@ namespace
     }
 
 
-    void fatal_signal_handler(const int sig, siginfo_t *, void *context) noexcept
+    void fatal_signal_handler(const int sig, siginfo_t *info, void *context) noexcept
     {
         if (fatal_handler_active.test_and_set(std::memory_order_relaxed)) {
             _exit(128 + sig);
         }
 
-        constexpr char message_head1[] = "\033[H\033[2J\033[3J\n\n\n\n\n\n\n";
-        constexpr char message_head2[] =
-            " =========================================== FATAL ERROR =========================================== \n"
-            "Unfortunately, CCDB had encountered an unexpected error, and there is no known ways to recover.\n"
-            "Related trace file and its location will be shown after this general error message.\n"
-            "\n"
-            "If you don't care about the backtraces, but wish to report this error to the developer, use the command\n"
-            "        `ccdb --report-issue` to report the issue. \n"
-            "Be sure to attach the trace file if you wish to report.\n"
-            "\n"
-            "If you do care about backtraces, usually, the trace file would contain the frame addresses and,\n"
-            "if a symbol table is attached to CCDB before this incident, then the symbol will be shown as well.\n"
-            "If you didn't attach a symbol table, you can still feed the trace file back to ccdb using\n"
-            "        `ccdb --backtrace --feedBacktrace < /path/to/trace/file`\n"
-            "You can also use `addr2line` to trace the frame, but this better be done on the same build version\n"
-            "of the executable of `libccdb.debug_info.so`. The said executable can be obtained on GitHub:\n"
-            "        `https://github.com/Anivice/ccdb/releases/tag/ccdb.NightlyBuild." GIT_HASH "`\n"
-            "  OR    `https://github.com/Anivice/ccdb/releases/tag/ccdb.NightlyBuild.aarch64." GIT_HASH "`,\n"
-            "  if you are using aarch64 build."
-            "\n"
-            " Trace file location: ";
-        if (ccdb::init_crash_report.crash_log_destination_literal)
-        {
-            write(STDERR_FILENO, message_head1, sizeof(message_head1) - 1); // clear
-            if (ccdb::init_crash_report.additional_prefix_literal)
-            {
-                write(STDERR_FILENO, ccdb::init_crash_report.additional_prefix_literal,
-                    ccdb::init_crash_report.additional_prefix_size);
-            }
-            write(STDERR_FILENO, message_head2, sizeof(message_head2) - 1);
-            write(STDERR_FILENO, ccdb::init_crash_report.crash_log_destination_literal,
-                ccdb::init_crash_report.crash_log_destination_literal_size);
-            write(STDERR_FILENO, "\n", 1);
+        const char *reason = "Unknown signal";
+        switch (sig) {
+            case SIGSEGV: reason = "SIGSEGV (invalid memory access)"; break;
+            case SIGABRT: reason = "SIGABRT (abort)"; break;
+            case SIGFPE: reason = "SIGFPE (arithmetic exception)"; break;
+            case SIGBUS: reason = "SIGBUS (bus error)"; break;
+            case SIGILL: reason = "SIGILL (illegal instruction)"; break;
+            case SIGTERM: reason = "SIGTERM (termination requested)"; break;
+            case SIGHUP: reason = "SIGHUP (hangup)"; break;
+            case SIGQUIT: reason = "SIGQUIT (quit requested)"; break;
         }
-
         const pid_t crashing_tid = current_tid();
-        constexpr char msg[] = "\n\n" "Unexpected signal captured.\n" "SIG NUMBER: ";
+        constexpr char msg[] = "\nUnexpected signal captured.\nSIG NUMBER: ";
         write_literal(msg, sizeof(msg) - 1);
         print10(static_cast<uint64_t>(sig), out_fd);
+        write_literal(" ", 1);
+        write_literal(reason, async_strlen(reason));
+        constexpr char thread_label[] = "\nBuild: " GIT_HASH "\nCrashing thread: ";
+        write_literal(thread_label, sizeof(thread_label) - 1);
+        print10(crashing_tid, out_fd);
+        if (info && info->si_code > 0 && (sig == SIGSEGV || sig == SIGBUS || sig == SIGILL || sig == SIGFPE)) {
+            constexpr char fault_label[] = "\nFault address: ";
+            write_literal(fault_label, sizeof(fault_label) - 1);
+            print16(reinterpret_cast<uintptr_t>(info->si_addr), out_fd);
+        }
         write_literal("\n", 1);
+
+        if (ccdb::init_crash_report.crash_log_destination_literal) {
+            constexpr char heading[] = "\nFATAL ERROR: ";
+            constexpr char location[] = "\nTrace file location: ";
+            constexpr char replay[] = "\nDecode with this build (" GIT_HASH "): ccdb --backtrace --feedBacktrace < TRACE_FILE\n";
+            write(STDERR_FILENO, heading, sizeof(heading) - 1);
+            write(STDERR_FILENO, reason, async_strlen(reason));
+            write(STDERR_FILENO, location, sizeof(location) - 1);
+            write(STDERR_FILENO, ccdb::init_crash_report.crash_log_destination_literal,
+                  ccdb::init_crash_report.crash_log_destination_literal_size);
+            write(STDERR_FILENO, replay, sizeof(replay) - 1);
+        }
         dump_context(crashing_tid, context);
         dump_other_threads(crashing_tid);
         constexpr char landmark_msg[] = "\n================ LANDMARK ================\n" "landmark: ";
@@ -393,6 +395,7 @@ namespace ccdb
                 std::memcpy(&flatObjectRuntimeTable.back().name, name, async_strlen(name));
                 flatObjectRuntimeTable.back().symval = base;
                 flatObjectRuntimeTable.back().symoff = offset;
+                flatObjectRuntimeTable.back().size = size;
             }
 
             std::ranges::sort(flatObjectRuntimeTable, compr);
@@ -419,6 +422,8 @@ namespace ccdb
                 SIGQUIT,
                 SIGABRT,
                 SIGSEGV,
+                SIGBUS,
+                SIGILL,
                 SIGFPE
             };
 
@@ -460,6 +465,7 @@ namespace ccdb
 
     init_crash_report_t::~init_crash_report_t()
     {
+        if (fatal_handler_active.test(std::memory_order_relaxed)) return;
         if (init_thread.joinable()) init_thread.join();
         if (out_fd != STDERR_FILENO) close(out_fd);
         if (std::filesystem::exists(crash_log_destination)) {
@@ -476,7 +482,7 @@ namespace ccdb
         if (symbolic_table == nullptr || symSize == 0)
             return nullptr;
 
-        if (symbol < symbolic_table[0].symval || symbol > symbolic_table[symSize - 1].symval)
+        if (symbol < symbolic_table[0].symval)
             return nullptr;
 
         uint64_t lo = 0;
@@ -494,7 +500,12 @@ namespace ccdb
 
         // First element > symbol is lo,
         // therefore lo - 1 is the greatest element <= symbol.
-        return &symbolic_table[lo - 1];
+        const auto &entry = symbolic_table[lo - 1];
+        // Executable segments have explicit bounds. For a symbol with no
+        // recorded size the next symbol supplies its upper bound.
+        if (entry.size && symbol - entry.symval >= entry.size) return nullptr;
+        if (!entry.size && lo == symSize && symbol != entry.symval) return nullptr;
+        return &entry;
 #else
         return nullptr;
 #endif

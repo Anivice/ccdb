@@ -35,11 +35,10 @@ using namespace ccdb::utils;
 void ccdb::ccdb::set_mode(const std::vector<std::string> & command_vector) const
 {
     if (command_vector[2] != "rule" && command_vector[2] != "global" && command_vector[2] != "direct") {
-        print<is_error>("Unknown mode ", command_vector[2], "\n");
-        if (execute_and_no_interactive) throw std::runtime_error("");
+        throw std::runtime_error(sprint("Unknown mode ", command_vector[2]));
     } else {
         if (!backend_instance.change_proxy_mode(command_vector[2])) {
-            if (execute_and_no_interactive) throw std::runtime_error("");
+            throw std::runtime_error(sprint("Failed to modify config"));
         }
     }
 }
@@ -50,8 +49,7 @@ void ccdb::ccdb::set_group(const std::vector<std::string> & command_vector)
     print("Changing `", group, "` proxy endpoint to `", proxy, "`\n");
     if (!backend_instance.change_proxy(group, proxy))
     {
-        print<is_error>("Failed to change proxy endpoint to `", proxy, "`\n");
-        if (execute_and_no_interactive) throw std::runtime_error("");
+        throw std::runtime_error(sprint("Failed to change proxy endpoint to `", proxy, "`"));
     }
 }
 
@@ -59,12 +57,10 @@ void ccdb::ccdb::set_vgroup(const std::vector<std::string> & command_vector)
 {
     std::string group = command_vector[2], proxy = command_vector[3];
     try {
-        if (execute_and_no_interactive) refresh_proxies();
+        if (!interactive) refresh_proxies();
         if (index_to_proxy_name_list.empty())
         {
-            print<is_error>("Run `get vecGroupProxy` first!\n");
-            if (execute_and_no_interactive) throw std::runtime_error("");
-            return;
+            throw std::runtime_error(sprint("Run `get vecGroupProxy` first!"));
         }
 
         auto clean = [](std::string & str)->std::string&
@@ -85,15 +81,13 @@ void ccdb::ccdb::set_vgroup(const std::vector<std::string> & command_vector)
         const auto & proxy_name = index_to_proxy_name_list.at(proxy_vec);
         print("Changing `", group_name, "` proxy endpoint to `", proxy_name, "`\n");
         // Only a persistent session needs the refreshed selection after a PUT.
-        const bool changed = backend_instance.change_proxy(group_name, proxy_name, !execute_and_no_interactive);
+        const bool changed = backend_instance.change_proxy(group_name, proxy_name, interactive);
         if (!changed)
         {
-            print<is_error>("Failed to change proxy endpoint to `", proxy_name, "`\n");
-            if (execute_and_no_interactive) throw std::runtime_error("");
+            throw std::runtime_error(sprint("Failed to change proxy endpoint to `", proxy_name, "`"));
         }
-    } catch (...) {
-        print<is_error>("Cannot parse vector or vector doesn't exist\n");
-        if (execute_and_no_interactive) throw std::runtime_error("");
+    } catch (const std::logic_error &) {
+        throw std::runtime_error(sprint("Cannot parse vector or vector doesn't exist"));
     }
 }
 
@@ -114,24 +108,21 @@ void ccdb::ccdb::set_allowlan(const std::vector<std::string> &command_vector) co
         result = backend_instance.allow_lan(false);
     }
     else {
-        print<is_error>("Invalid option for parser `", command_vector[2], "`\n");
-        if (execute_and_no_interactive) throw std::runtime_error("");
+        throw std::runtime_error(sprint("Invalid option for parser `", command_vector[2], "`"));
     }
 
     if (!result) {
-        print<is_error>("Failed to modify config\n");
-        if (execute_and_no_interactive) throw std::runtime_error("");
+        throw std::runtime_error(sprint("Failed to modify config"));
     }
 }
 
 void ccdb::ccdb::set_log_level(const std::vector<std::string> &command_vector)
 {
     if (!backend_instance.set_log_level(command_vector[2])) {
-        print<is_error>("Failed to modify config\n");
-        if (execute_and_no_interactive) throw std::runtime_error("");
+        throw std::runtime_error(sprint("Failed to modify config"));
     }
 
-    if (!execute_and_no_interactive) {
+    if (interactive) {
         backend_instance.stop_continuous_updates();
         backend_instance.start_continuous_updates();
     }
@@ -218,8 +209,7 @@ void ccdb::ccdb::clear_filter()
 void ccdb::ccdb::set_##name(const int port)                                 \
 {                                                                           \
     if (!backend_instance.modify_config_int(conf, port)) {                  \
-        print<is_error>("Failed to modify config\n");                       \
-        if (execute_and_no_interactive) throw std::runtime_error("");       \
+        throw std::runtime_error(sprint("Failed to modify config"));       \
     }                                                                       \
 }
 
@@ -263,8 +253,7 @@ void ccdb::ccdb::apply() const
     }
     catch (std::exception & e)
     {
-        print<is_error>("Failed to modify config: ", e.what(), "\n");
-        if (execute_and_no_interactive) throw;
+        throw std::runtime_error(sprint("Failed to modify config: ", e.what()));
     }
 }
 
