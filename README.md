@@ -207,6 +207,31 @@ Get-CCDB ccdb.NightlyBuild.windows.x64 ccdb.exe
 
 Use `help` command to see usage details.
 
+Right-click a live table row to focus it. In `get log` this also copies the
+message without its timestamp or level. In `get connections` it copies the
+connection details as JSON.
+
+In a live table, press `/` to edit the search or command line. Click to move the
+cursor and drag to select text. Typing or pasting replaces the selection.
+Backspace and Delete remove it. Right-click a selection to copy and clear the
+selection, or right-click without a selection to paste at the cursor.
+
+Ctrl+Shift+C (`Copy = ^[[99;6u`) copies the selection and keeps it selected.
+With no selection it does nothing. While editing on POSIX, Ctrl+C also copies
+by default because some terminals send the same byte for both shortcuts.
+Leaving the editor restores the previous terminal signal setting.
+Ctrl+Shift+V (`Paste = ^[[118;6u`) pastes
+at the cursor or replaces the selection. To bind Insert to paste instead, set
+`Paste = ^[[2~` under `[Shortcut]` in `~/.ccdbrc`. Your terminal's own paste
+shortcut works independently. Bracketed paste converts line breaks and tabs
+to spaces so a paste cannot submit a command.
+
+ccdb uses OSC 52 for clipboard access on every platform, including SSH and
+containers. Copies and paste requests depend on your terminal and any
+multiplexer allowing clipboard writes and reads respectively. If reads are
+blocked, use your terminal's paste shortcut. ccdb accepts up to 100,000 UTF-8
+bytes per OSC 52 transfer.
+
 Press Tab twice to list candidates in a command,
 this will list all the available candidates like proxy endpoints or groups,
 with additional information like latency (if tested) and vector index.

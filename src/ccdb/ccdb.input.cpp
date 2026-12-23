@@ -27,10 +27,12 @@
 #include <string>
 #include "Readline.h"
 #ifndef __WINDOWS_MSVC_BUILD__
+#include <termios.h>
 #include "ncursesw/ncurses.h"
 #endif //__WINDOWS_MSVC_BUILD__
 #include "ccdb.h"
 #include "ccdb.input_history.h"
+#include "search_clipboard.h"
 
 // --------------------------------------------- CCDB --------------------------------------------- //
 using namespace ccdb::utils;
@@ -330,19 +332,6 @@ public:
         return encoded_ == shortcut;
     }
 
-    [[nodiscard]] bool contains_escape() const noexcept
-    {
-        return std::ranges::any_of(raw_, [](const int c) { return c == 27; });
-    }
-
-    [[nodiscard]] bool all_printable_or_tab() const noexcept
-    {
-        return !raw_.empty() &&
-               std::ranges::all_of(raw_, [](const int c) {
-                   return c == '\t' || std::isprint(static_cast<unsigned char>(c));
-               });
-    }
-
 private:
     std::vector<int> raw_;
     std::string encoded_;
@@ -380,7 +369,7 @@ struct MouseEvent {
     }
 
     const char final = input.back();
-    if (final != 'M' /* && final != 'm' */) {
+    if (final != 'M' && final != 'm') {
         return std::nullopt;
     }
 
@@ -404,14 +393,6 @@ struct MouseEvent {
     }
 
     return event;
-}
-
-[[nodiscard]] bool is_mouseish_escape(const std::string_view input) noexcept
-{
-    // Equivalent for this input representation to the old:
-    // ^\^\[\[.*[Mm]$
-    return input.size() >= 4 && input.starts_with("^[[") &&
-           (input.back() == 'M'); // || input.back() == 'm');
 }
 
 enum class InputAction {
@@ -523,7 +504,7 @@ void ccdb::ccdb::get_conn_input_watcher(const get_conn_input_watcher_context_t &
         cursor_position,
         search_focus_move,
         tab_suggestion_requested,
-        reset_completion ] = context;
+        reset_completion, search_view, right_click_y ] = context;
 
 
     auto& running = *running_ptr;
@@ -674,9 +655,7 @@ void ccdb::ccdb::get_conn_input_watcher(const get_conn_input_watcher_context_t &
         }
     };
 
-    // Keep the existing NotificationType<char> instantiation for drop-in compatibility.
-    // (The -1 sentinel is signed-char dependent; see notes in the review.)
-    NotificationType<char> buffer;
+    NotificationType<int> buffer;
     threads.emplace_back([&]
     {
         char buf[4096]{};
@@ -690,7 +669,7 @@ void ccdb::ccdb::get_conn_input_watcher(const get_conn_input_watcher_context_t &
 
             if (const auto len = read_with_timeout(STDIN_FILENO, buf, sizeof(buf), 50); len != -1) {
                 for (std::size_t i = 0; i < static_cast<std::size_t>(len); ++i) {
-                    buffer.push(buf[i]);
+                    buffer.push(static_cast<unsigned char>(buf[i]));
                 }
             }
         }
@@ -701,11 +680,92 @@ void ccdb::ccdb::get_conn_input_watcher(const get_conn_input_watcher_context_t &
     InputHistory input_history;
     auto last_updated_time = std::chrono::steady_clock::now();
 
+    search_editor::Clipboard clipboard;
+    search_editor::Decoder decoder;
+    bool dragging = false;
+    bool pasting = false;
+    std::string pasted;
+
+    auto deselect = [&] {
+        clipboard.cancel();
+        dragging = false;
+        search_view->anchor = -1;
+        ++search_view->revision;
+    };
+    auto replace = [&](std::u32string_view text, int deletion = 0) {
+        auto line = search_content_buffer->get();
+        const int size = static_cast<int>(line.size());
+        search_editor::Range range(*cursor_position, search_view->anchor, size);
+        if (range.empty()) {
+            if (deletion < 0 && range.start > 0) --range.start;
+            if (deletion > 0 && range.end < size) ++range.end;
+        }
+        if (range.empty() && text.empty()) return;
+        const auto next = range.replace(line, text);
+        search_content_buffer->set(line);
+        *cursor_position = next;
+        if (tab_suggestion_requested) *tab_suggestion_requested = 0;
+        deselect();
+    };
+    auto paste = [&](const std::u32string &text) {
+        if (!text.empty()) replace(text);
+    };
+    auto copy_selection = [&] {
+        const auto line = search_content_buffer->get();
+        const search_editor::Range range(*cursor_position, search_view->anchor, static_cast<int>(line.size()));
+        if (range.empty()) return false;
+        clipboard.copy(line.substr(range.start, range.end - range.start));
+        return true;
+    };
+    auto mouse_edit = [&](const MouseEvent &event) {
+        if (event.final == 'm') {
+            dragging = false;
+            return;
+        }
+        if (event.y != static_cast<unsigned>(get_screen_row_col().first) || !event.x) return;
+        if (event.button == 2) {
+            if (copy_selection()) deselect();
+            else clipboard.request_paste();
+        } else if (event.button == 0 || (event.button == 32 && dragging)) {
+            const auto line = search_content_buffer->get();
+            const int pos = search_editor::hit_test(line, search_view->first, static_cast<int>(event.x - 1),
+                [](char32_t ch) { return UnicodeDisplayWidth::get_width(ch); });
+            clipboard.cancel();
+            if (event.button == 0) {
+                dragging = true;
+                search_view->anchor = pos;
+            }
+            *cursor_position = pos;
+            ++search_view->revision;
+        }
+    };
+
+#ifndef __WINDOWS_MSVC_BUILD__
+    bool restore_isig = false;
+#endif
+    auto set_editing = [&](bool active) {
+#ifndef __WINDOWS_MSVC_BUILD__
+        // Only undo our own change. Preserve other terminal flags and queued input.
+        termios mode{};
+        if ((active || restore_isig) && tcgetattr(STDIN_FILENO, &mode) == 0) {
+            if (active && (mode.c_lflag & ISIG)) {
+                mode.c_lflag &= ~ISIG;
+                restore_isig = tcsetattr(STDIN_FILENO, TCSANOW, &mode) == 0;
+            } else if (!active) {
+                mode.c_lflag |= ISIG;
+                if (tcsetattr(STDIN_FILENO, TCSANOW, &mode) == 0) restore_isig = false;
+            }
+        }
+#endif
+        if (show_search) *show_search = active;
+    };
+
     auto expire_sequence = [&] {
         // Wait for the sequence timeout so arrow keys, Alt keys and mouse
         // reports are not mistaken for a standalone Escape.
         if (sequence.matches("^[") && show_search && show_search->load()) {
-            *show_search = false;
+            clipboard.cancel();
+            set_editing(false);
             // Submit an empty command to reuse completion cleanup without
             // executing the unfinished input or changing the active search.
             search_content_buffer->set(utf8_to_u32(":\n"));
@@ -716,6 +776,7 @@ void ccdb::ccdb::get_conn_input_watcher(const get_conn_input_watcher_context_t &
 
     while (running) {
         const auto ch = buffer.wait_for(50);
+        if (clipboard.timed_out() && search_view) search_view->paste_unavailable = true;
         if (!ch) {
             expire_sequence();
             continue;
@@ -728,8 +789,33 @@ void ccdb::ccdb::get_conn_input_watcher(const get_conn_input_watcher_context_t &
         }
         last_updated_time = now;
 
-        if (*ch == -1 && show_search && !show_search->load()) {
+        if (*ch < 0) break;
+        if (pasting) {
+            pasted += static_cast<char>(*ch);
+            constexpr std::string_view end = "\033[201~";
+            if (pasted.ends_with(end)) {
+                pasted.resize(pasted.size() - end.size());
+                if (show_search && *show_search) paste(search_editor::single_line(pasted));
+                pasted.clear();
+                pasting = false;
+            }
+            continue;
+        }
+
+        if (clipboard.consume(*ch, sequence.matches("^["), [&](const auto &text) {
+                if (!show_search || !*show_search) return;
+                if (text.empty()) search_view->paste_unavailable = true;
+                else paste(text);
+            })) {
             sequence.clear();
+            continue;
+        }
+
+        const auto scalar = decoder.push(static_cast<unsigned char>(*ch));
+        if (*ch >= 128) {
+            sequence.clear();
+            if (scalar && *scalar >= 160 && show_search && *show_search)
+                replace(std::u32string_view(&*scalar, 1));
             continue;
         }
 
@@ -737,7 +823,9 @@ void ccdb::ccdb::get_conn_input_watcher(const get_conn_input_watcher_context_t &
         if (sequence.empty()) {
             if (*ch == '/' && show_search && !show_search->load()) {
                 input_history.begin();
-                *show_search = true;
+                deselect();
+                search_view->first = 0;
+                set_editing(true);
                 *cursor_position = 0;
                 search_content_buffer->set({});
                 continue;
@@ -745,8 +833,9 @@ void ccdb::ccdb::get_conn_input_watcher(const get_conn_input_watcher_context_t &
 
             if (*ch == '\n' && show_search && show_search->load()) {
                 const auto line = search_content_buffer->get();
+                clipboard.cancel();
                 input_history.submit(line);
-                *show_search = false;
+                set_editing(false);
                 search_content_buffer->set(line + U"\n");
                 if (cursor_position) *cursor_position = -1;
                 continue;
@@ -762,14 +851,25 @@ void ccdb::ccdb::get_conn_input_watcher(const get_conn_input_watcher_context_t &
             }
         }
 
-        if (*ch) sequence.push(*ch);
+        if (!*ch) continue;
+        sequence.push(*ch);
 
         // The old code kept a local str_buffer even after validation() cleared ch_list.
         // Keep this frozen view to preserve that ordering quirk exactly.
         const std::string encoded = sequence.encoded();
 
+        if (encoded == "^[[200~") {
+            sequence.clear();
+            pasting = true;
+            continue;
+        }
         if (const bool search_mode = show_search && show_search->load(); search_mode) {
-            enum class SearchHead { None, Left, Exit, Right, Start, End, Previous, Next };
+            if (const auto event = parse_mouse(encoded)) {
+                sequence.clear();
+                mouse_edit(*event);
+                continue;
+            }
+            enum class SearchHead { None, Copy, Paste, Left, Exit, Right, Start, End, Previous, Next };
             SearchHead head = SearchHead::None;
 
             {
@@ -777,7 +877,16 @@ void ccdb::ccdb::get_conn_input_watcher(const get_conn_input_watcher_context_t &
                 // regex work and output mutation. We only hold it while consulting
                 // keyboard_shortcut_map.
                 std::lock_guard<std::mutex> lock(keyboard_shortcut_map_mtx);
-                if (sequence.matches(keyboard_shortcut_map.at("MoveLeft"))) {
+                const auto &copy_binding = keyboard_shortcut_map.at("Copy");
+                const auto &binding = keyboard_shortcut_map.at("Paste");
+                // Legacy terminals encode Ctrl+Shift+C and Ctrl+C as the same byte.
+                if (sequence.matches(copy_binding) ||
+                    (copy_binding == "^[[99;6u" && (encoded == "^3" || encoded == "^[[27;6;99~"))) {
+                    head = SearchHead::Copy;
+                } else if (sequence.matches(binding) ||
+                    (binding == "^[[118;6u" && (encoded == "^22" || encoded == "^[[27;6;118~"))) {
+                    head = SearchHead::Paste;
+                } else if (sequence.matches(keyboard_shortcut_map.at("MoveLeft"))) {
                     head = SearchHead::Left;
                 } else if (sequence.matches("^[e")) {
                     head = SearchHead::Exit;
@@ -798,12 +907,19 @@ void ccdb::ccdb::get_conn_input_watcher(const get_conn_input_watcher_context_t &
 
             if (head != SearchHead::None) {
                 sequence.clear();
+                if (head != SearchHead::Copy && head != SearchHead::Paste) deselect();
                 switch (head) {
+                    case SearchHead::Copy:
+                        copy_selection();
+                        break;
+                    case SearchHead::Paste:
+                        clipboard.request_paste();
+                        break;
                     case SearchHead::Left:
                         if (cursor_position && *cursor_position > 0) *cursor_position -= 1;
                         break;
                     case SearchHead::Exit:
-                        *show_search = false;
+                        set_editing(false);
                         search_content_buffer->set({});
                         if (cursor_position) *cursor_position = -1;
                         continue;
@@ -841,65 +957,22 @@ void ccdb::ccdb::get_conn_input_watcher(const get_conn_input_watcher_context_t &
                 }
             }
 
-            // These were independent checks after the first search-mode chain.
-            if (encoded == "^[[3~") {
-                if (auto str = search_content_buffer->get(); !str.empty()) {
-                    if ((*cursor_position + 1) < static_cast<int>(str.length())) {
-                        str.erase(*cursor_position + 1, 1);
-                    } else {
-                        str.pop_back();
-                        *cursor_position = static_cast<int>(str.length());
-                    }
-                    search_content_buffer->set(str);
-                }
+            if (head != SearchHead::None) continue;
+            if (encoded == "^[[3~" || encoded == "^127" || encoded == "^8") {
+                replace({}, encoded == "^[[3~" ? 1 : -1);
+                sequence.clear();
+            } else if (sequence.raw().size() == 1 && *ch == '\t') {
+                deselect();
+                if (tab_suggestion_requested) ++*tab_suggestion_requested;
+                sequence.clear();
+            } else if (sequence.raw().size() == 1 && *ch >= 32 && *ch < 127) {
+                replace(std::u32string_view(&*scalar, 1));
+                sequence.clear();
+            } else if (sequence.raw().size() == 1 && *ch != 27) {
+                sequence.clear();
+            } else if (encoded.starts_with("^[[") && encoded.size() > 3 && *ch >= 64 && *ch <= 126) {
                 sequence.clear();
             }
-
-            if (encoded == "^127") {
-                if (auto str = search_content_buffer->get(); *cursor_position > 0) {
-                    if (*cursor_position < static_cast<int>(str.length())) {
-                        str.erase(*cursor_position - 1, 1);
-                        *cursor_position -= 1;
-                    } else {
-                        str.pop_back();
-                        *cursor_position = static_cast<int>(str.length());
-                    }
-                    search_content_buffer->set(str);
-                }
-                sequence.clear();
-            } else if (is_mouseish_escape(encoded)) {
-                // Deliberately preserved: removing this would change observable
-                // behavior because the old code drops queued bytes here.
-                sequence.clear();
-                std::this_thread::sleep_for(10ms);
-                buffer.flush();
-            }
-            else if (!encoded.empty() && *ch != 27 && !sequence.contains_escape() &&
-                       sequence.all_printable_or_tab())
-            {
-                auto str = search_content_buffer->get();
-                if (tab_suggestion_requested) *tab_suggestion_requested = 0;
-
-                for (const int c : sequence.raw()) {
-                    if (c == '\t') {
-                        if (tab_suggestion_requested) ++*tab_suggestion_requested;
-                    } else if (std::isprint(static_cast<unsigned char>(c))) {
-                        if (tab_suggestion_requested) *tab_suggestion_requested = 0;
-                        if (*cursor_position < static_cast<int>(str.length())) {
-                            str.insert(cursor_position->load(), 1,
-                                       static_cast<std::u32string::value_type>(c));
-                            *cursor_position += 1;
-                        } else {
-                            str += static_cast<std::u32string::value_type>(c);
-                            *cursor_position = static_cast<int>(str.length());
-                        }
-                    }
-                }
-
-                search_content_buffer->set(str);
-                sequence.clear();
-            }
-
             continue;
         }
 
@@ -945,6 +1018,10 @@ void ccdb::ccdb::get_conn_input_watcher(const get_conn_input_watcher_context_t &
 
         if (mouse_event)
         {
+            if (mouse_event->final == 'm' || (mouse_event->button & 32U)) {
+                sequence.clear();
+                continue;
+            }
             const bool follow_focus = utils::getenv("FOCUS_FOLLOW_MOUSE_SCROLLING") == "true";
 
             if (mouse_event->button == 65U) {
@@ -965,6 +1042,8 @@ void ccdb::ccdb::get_conn_input_watcher(const get_conn_input_watcher_context_t &
                     if (follow_focus) hl_down();
                 }
                 if (refocus && follow_focus) *refocus = true;
+            } else if (mouse_event->button == 2 && right_click_y) {
+                if (mouse_event->x > 1) right_click_y->store(static_cast<int>(mouse_event->y));
             } else {
                 if (mouse_x) mouse_x->store(static_cast<int>(mouse_event->x));
                 if (mouse_y) mouse_y->store(static_cast<int>(mouse_event->y));
@@ -983,6 +1062,7 @@ void ccdb::ccdb::get_conn_input_watcher(const get_conn_input_watcher_context_t &
         // sequence behavior rather than introducing a new prefix policy here.
     }
 
+    set_editing(false);
     running = false;
     sigint_status.stop();
     threads.join_all();

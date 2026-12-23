@@ -36,6 +36,10 @@ namespace {
     {
         if (!key.bKeyDown) return {};
         const bool ctrl = (key.dwControlKeyState & (LEFT_CTRL_PRESSED | RIGHT_CTRL_PRESSED)) != 0;
+        if (ctrl && (key.dwControlKeyState & SHIFT_PRESSED)) {
+            if (key.wVirtualKeyCode == 'C') return "\x1b[99;6u";
+            if (key.wVirtualKeyCode == 'V') return "\x1b[118;6u";
+        }
         if (key.uChar.UnicodeChar)
         {
             const wchar_t c = key.uChar.UnicodeChar;
@@ -64,6 +68,7 @@ namespace {
         case VK_END: return "\x1b[F";
         case VK_PRIOR: return "\x1b[5~";
         case VK_NEXT: return "\x1b[6~";
+        case VK_INSERT: return "\x1b[2~";
         case VK_DELETE: return "\x1b[3~";
         case VK_F1: return "\x1bOP";
         case VK_F2: return "\x1bOQ";
@@ -133,18 +138,25 @@ namespace ccdb::windows
             }
             else if (input.EventType == MOUSE_EVENT) {
                 auto& m = input.Event.MouseEvent;
+                thread_local int pressed = -1;
                 int button = -1;
                 char end = 'M';
                 if (m.dwEventFlags == MOUSE_WHEELED)
                     button = static_cast<SHORT>(HIWORD(m.dwButtonState)) > 0 ? 64 : 65;
-                else if (m.dwEventFlags == 0) {
+                else if (m.dwEventFlags == MOUSE_MOVED && (m.dwButtonState & FROM_LEFT_1ST_BUTTON_PRESSED))
+                    button = 32;
+                else if (m.dwEventFlags == 0 || m.dwEventFlags == DOUBLE_CLICK) {
                     if (m.dwButtonState & FROM_LEFT_1ST_BUTTON_PRESSED) button = 0;
                     else if (m.dwButtonState & RIGHTMOST_BUTTON_PRESSED) button = 2;
-                    else { button = 0; end = 'm'; }
+                    else { button = pressed; end = 'm'; }
+                    pressed = end == 'M' ? button : -1;
                 }
-                if (button >= 0) pending = "\x1b[<" + std::to_string(button) + ";" +
-                    std::to_string(m.dwMousePosition.X + 1) + ";" +
-                    std::to_string(m.dwMousePosition.Y + 1) + end;
+                if (button < 0) continue;
+                CONSOLE_SCREEN_BUFFER_INFO info{};
+                GetConsoleScreenBufferInfo(GetStdHandle(STD_OUTPUT_HANDLE), &info);
+                pending = "\x1b[<" + std::to_string(button) + ";" +
+                    std::to_string(m.dwMousePosition.X - info.srWindow.Left + 1) + ";" +
+                    std::to_string(m.dwMousePosition.Y - info.srWindow.Top + 1) + end;
             }
             if (pending.empty() && timeout_ms >= 0 && GetTickCount64() >= deadline) {
                 errno = ETIMEDOUT; return -1;

@@ -189,6 +189,7 @@ namespace ccdb
             std::string frame;
             bool clear = false;
             bool pause = false;
+            int input_column = 0;
         };
 
         static void display(NotificationType < frame_data_t > & frame, const std::atomic_bool * running);
@@ -320,6 +321,8 @@ namespace ccdb
             std::atomic < search_move_t > * search_focus_move;
             std::atomic_int * tab_suggestion_requested;
             std::atomic_bool * reset_completion;
+            search_view_t * search_view = nullptr;
+            std::atomic_int * right_click_y = nullptr;
         };
 
         /// Input watcher that sets running flag when q is pressed, and changes
@@ -419,6 +422,7 @@ namespace ccdb
             const ColorsFn & GenerateOverrideColorInContent,
             const std::function<void(const ContainerType *)> & PressKey_P,
             const std::function<void(const ContainerType *)> & PressKey_K,
+            const std::function<void(const ContainerType*)>& right_click,
             const TitlesFn & GetTitleForCurrentSession,
             const ValuesFn & GetTableValueForCurrentSession,
             const std::function<void(session_compliment_data_t *)> & FrameVisitEach,

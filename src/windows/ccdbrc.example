@@ -6,3 +6,7 @@ logSize = 1000
 connections = get connections
 logs = get log
 rules = get rules
+
+[Shortcut]
+Copy = ^[[99;6u
+Paste = ^[[118;6u

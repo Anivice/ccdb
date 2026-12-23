@@ -23,6 +23,7 @@
 #include <string>
 #include "print.h"
 #include "ccdb.h"
+#include "ccdb/search_editor.h"
 
 // --------------------------------------------- CCDB --------------------------------------------- //
 using namespace ccdb::utils;
@@ -267,61 +268,44 @@ std::u32string ccdb::table_detail::table_frame_formatter_t::format_search_line(c
     {
         /// normalized values
         const std::u32string content = context_.search_content->get();
-        const int position = *context_.search_cursor;
-        if (position < 0) return {};
-        auto before = content.substr(0, position);
-        if (before.empty() && content.empty())
-        {
-            return
-                utf8_to_u32(cursor_style_ + search_style_) +
-                     std::u32string(1, cursor_) +
-                utf8_to_u32(::ccdb::color::no_color() + search_style_) +
-                    std::u32string(context_.terminal_width - 1, ' ') +
-                utf8_to_u32(::ccdb::color::no_color());
+        const int size = static_cast<int>(content.size());
+        const int position = std::min(context_.search_cursor->load(), size);
+        const int width = context_.terminal_width;
+        if (position < 0 || width <= 0) return {};
+        auto view = context_.search_view;
+        const search_editor::Range selection(position, view ? view->anchor.load() : -1, size);
+        const auto scan = scan_display_widths(content);
+        const int caret = position < size ? scan.widths[position] : 1;
+        int first = view ? std::clamp(view->first.load(), 0, position) : 0;
+        if (scan.total < width) first = 0;
+        int column = 0;
+        for (int i = first; i < position; ++i) column += scan.widths[i];
+        while (first < position && column + caret > width) column -= scan.widths[first++];
+        if (view) {
+            view->first = first;
+            view->column = column + 1;
         }
 
-        const auto highlight = position < content.size() ? static_cast<signed long long int>(content[position]) : 0;
-        const auto content_width_scan = scan_display_widths(content);
-        int before_width = 0;
-        for (std::size_t i = 0; i < before.size(); ++i) {
-            before_width += content_width_scan.widths[i];
+        if (YES_HIGHLIGHTER_LINE_COLOR_CODE) ::ccdb::color::g_color_status_override = 0;
+        const auto reset = utf8_to_u32(::ccdb::color::no_color());
+        const auto normal = reset + utf8_to_u32(search_style_);
+        auto result = utf8_to_u32(search_style_);
+        int rendered = 0;
+        for (int i = first; i <= size; ++i) {
+            if (i == size && position != size) break;
+            const int cells = i == size ? 1 : scan.widths[i];
+            if (rendered + cells > width) break;
+            if (i == selection.start && !selection.empty()) result += U"\033[7m";
+            if (i == position && selection.empty()) result += utf8_to_u32(cursor_style_);
+            result += i == size ? cursor_ : content[i];
+            if ((i == position && selection.empty()) || (i + 1 == selection.end && !selection.empty()))
+                result += normal;
+            rendered += cells;
         }
-
-        // print the box:
-        if (content_width_scan.total > (context_.terminal_width - 1)) {
-            before_width = trim_left_to_width(
-                before, context_.terminal_width - 1, content_width_scan.widths, before_width);
-        }
-
-        if (YES_HIGHLIGHTER_LINE_COLOR_CODE) {
-            ::ccdb::color::g_color_status_override = 0;
-        }
-
-        int rendered_width = before_width + 1;
-        before =
-            utf8_to_u32(search_style_) + before +
-            utf8_to_u32(cursor_style_) +
-            std::u32string(1, highlight > 0 ? static_cast<wchar_t>(highlight) : cursor_) +
-            utf8_to_u32(::ccdb::color::no_color()) + utf8_to_u32(search_style_);
-
-        if (highlight > 0)
-        {
-            for (std::size_t i = static_cast<std::size_t>(position) + 1; i < content.size(); ++i)
-            {
-                const auto ch = content[i];
-                const int ch_width = content_width_scan.widths[i];
-                if ((ch_width + rendered_width) > context_.terminal_width) {
-                    break;
-                }
-
-                before += ch;
-                rendered_width += ch_width;
-            }
-        }
-
-        before += std::u32string(std::max(context_.terminal_width - rendered_width, 0), ' ') + utf8_to_u32(::ccdb::color::no_color());
+        result += normal;
+        result.append(width - rendered, U' ');
         ::ccdb::color::g_color_status_override = -1;
-        return before;
+        return result + reset;
     }
 
     if (!context_.search_pattern.empty())

@@ -241,7 +241,17 @@ void ccdb::ccdb::display(NotificationType < frame_data_t > & frame, const std::a
 #else //__WINDOWS_MSVC_BUILD__
                 std::cout << frame_data->frame << std::flush;
 #endif //__WINDOWS_MSVC_BUILD__
-                setup_term.ed_clear();
+                if (frame_data->input_column > 0) {
+                    // The editor fills the last row. Keep the real cursor at the IME insertion point.
+                    const auto move = "\033[" + std::to_string(frame_data->input_column) + "G";
+#ifdef __WINDOWS_MSVC_BUILD__
+                    ::ccdb::windows::terminal_write(move);
+#else
+                    std::cout << move << std::flush;
+#endif
+                } else {
+                    setup_term.ed_clear();
+                }
             }
 
             current_frame_index = frame_data->frame_index;

@@ -798,6 +798,8 @@ void ccdb::ccdb::init()
     kbd_shortcut_helper("KillConn", "k");
     kbd_shortcut_helper("ShowDetail", "p");
     kbd_shortcut_helper("Focus", "f");
+    kbd_shortcut_helper("Copy", "^[[99;6u");
+    kbd_shortcut_helper("Paste", "^[[118;6u");
     kbd_shortcut_helper("MoveLeft", "^[[D");
     kbd_shortcut_helper("MoveRight", "^[[C");
     kbd_shortcut_helper("MoveUp", "^[[A");

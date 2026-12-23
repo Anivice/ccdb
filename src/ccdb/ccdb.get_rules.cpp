@@ -140,6 +140,7 @@ void ccdb::ccdb::get_rules()
                 backend_instance.set_rule_enabled({{index, line_color_overrides.contains(index)}});
                 now = std::chrono::steady_clock::now() - std::chrono::seconds(10);
             },
+            {}, // No right-click action for rules.
             [&]->StringScopeType {
                 return {table_titles.begin(), table_titles.end()};
             },

@@ -25,6 +25,7 @@ static constexpr int max_closed_connection_count = 4096;
 #include <utility>
 #include "print.h"
 #include "ccdb.h"
+#include "search_clipboard.h"
 #include "utils.h"
 
 namespace
@@ -777,6 +778,9 @@ void ccdb::ccdb::get_connections(const std::vector<std::string>& command_vector)
                     (void)backend_instance.close_connection(matched_connection->connection_data.metadata.connectionID);
                 } catch (...) { }
             }
+        },
+        [](const connection_frame_t *row) {
+            search_editor::Clipboard::copy(row->connection_data.metadata.raw_json);
         },
         [this, &title_this_session, &sort_by_local]()->StringScopeType
         {

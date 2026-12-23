@@ -43,6 +43,14 @@ namespace ccdb
     using ColumnAlignmentIteratorType = std::vector < int >::const_iterator;
     using ColumnAlignmentScopeType = std::pair < ColumnAlignmentIteratorType, ColumnAlignmentIteratorType >;
 
+    struct search_view_t {
+        std::atomic_bool paste_unavailable{false};
+        std::atomic_int anchor{-1};
+        std::atomic_int first{0};
+        std::atomic_uint revision{0};
+        int column = 0; // Written and consumed by the frame producer only.
+    };
+
     struct print_table_context_t
     {
         enum class output_mode_t
@@ -66,6 +74,7 @@ namespace ccdb
         std::ostream * output_stream = nullptr; // Text output destination; nullptr calls pager().
         std::atomic_bool * show_search = nullptr;
         ccdb_atomic_t < std::u32string > * search_content = nullptr;
+        search_view_t * search_view = nullptr;
         std::atomic_int * search_cursor = nullptr; // Code point offset in search_content.
         std::string_view search_pattern;
         ColumnAlignmentScopeType column_alignment{}; // 0: left, 1: right, 2: center.

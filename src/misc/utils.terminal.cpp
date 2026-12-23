@@ -428,7 +428,7 @@ void ccdb::utils::setup_term::reset_terminal_mode()
         terminal_mode_changed = false;
 
         // disable mouse tracking
-        const auto * off = "\x1b[?1006l\x1b[?1000l";
+        const auto * off = "\x1b[?2004l\x1b[?1002l\x1b[?1006l\x1b[?1000l";
         std::cout.write(off, static_cast<std::streamsize>(std::char_traits<char>::length(off)));
         std::cout.flush();
     }
@@ -446,7 +446,7 @@ void ccdb::utils::setup_term::set_conio_terminal_mode()
     terminal_mode_changed = true;
 
     // enable mouse tracking + SGR mode
-    constexpr auto on = "\x1b[?1000h\x1b[?1006h";
+    constexpr auto on = "\x1b[?1000h\x1b[?1002h\x1b[?1006h\x1b[?2004h";
     std::cout.write(on, static_cast<std::streamsize>(std::char_traits<char>::length(on)));
     std::cout.flush();
 }

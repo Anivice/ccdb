@@ -14,6 +14,7 @@ void ccdb::continuous_table(const int banner, const std::vector<bool>& do_col_hi
         const ColorsFn & GenerateOverrideColorInContent,
         const std::function<void(const ContainerType*)>& PressKey_P,
         const std::function<void(const ContainerType*)>& PressKey_K,
+        const std::function<void(const ContainerType*)>& right_click,
         const TitlesFn & GetTitleForCurrentSession,
         const ValuesFn & GetTableValueForCurrentSession,
         const std::function<void(session_compliment_data_t*)>& FrameVisitEach,
@@ -33,6 +34,7 @@ void ccdb::continuous_table(const int banner, const std::vector<bool>& do_col_hi
     std::atomic_int current_skip_lines_ = 0;
     std::atomic_int mouse_x_ = -1;
     std::atomic_int mouse_y_ = -1;
+    std::atomic_int right_click_y = -1;
     std::atomic_bool space_pressed_ = false;
     std::atomic_bool kill_connection_ = false;
     std::atomic_bool focus_to_highlight_ = false;
@@ -42,6 +44,7 @@ void ccdb::continuous_table(const int banner, const std::vector<bool>& do_col_hi
     std::atomic_bool reset_completion = false;
     std::atomic_int atm_focus_ = -1;
     std::atomic_bool pause_input_watcher = false;
+    search_view_t search_view;
     std::atomic_int cursor_position = 0;
     std::atomic_bool show_search = false;
     std::atomic < search_move_t > search_focus_move_ = IDLE_STATE;
@@ -92,7 +95,7 @@ void ccdb::continuous_table(const int banner, const std::vector<bool>& do_col_hi
                                get_conn_input_watcher_context_t{&running, &leading_spaces_, &max_leading_spaces_, &current_skip_lines_, &max_skip_lines_,
                                &mouse_x_, &mouse_y_, &space_pressed_, &kill_connection_, &focus_to_highlight_, &conn_show_detail_, &sort_by_from_watcher_, &atm_focus_,
                                &pause_input_watcher, &show_search, &search_content_buffer, &cursor_position, &search_focus_move_,
-                               &tab_suggestion_requested, &reset_completion});
+                               &tab_suggestion_requested, &reset_completion, &search_view, &right_click_y});
 
     const auto show_info = [&](std::string_view msg, std::string_view level, int timeout = -1) {
         state.show_info(msg, level, timeout);
@@ -241,6 +244,8 @@ void ccdb::continuous_table(const int banner, const std::vector<bool>& do_col_hi
                 }
             }
 
+            if (search_view.paste_unavailable.exchange(false) && show_search)
+                show_info("No OSC 52 clipboard text received. Use the terminal paste shortcut.", "INFO", 3500);
             const auto notification = state.notification();
             bool on_display = !state.notices.empty();
             auto && title_line = GenerateBanner(NORMAL, *focused_container);
@@ -435,6 +440,9 @@ void ccdb::continuous_table(const int banner, const std::vector<bool>& do_col_hi
                 }
             }
 
+            const auto revision = search_view.revision.load();
+            search_view.column = 0;
+            const int requested_offset = lock_to_bottom ? std::numeric_limits<int>::max() : current_skip_lines;
             auto frame_string = print_table(titles, values, print_table_context_t{
                     .hidden_columns = {do_col_hide.begin(), do_col_hide.end()},
                     .horizontal_offset = lock_to_right ? std::numeric_limits<decltype(leading_spaces)>::max() : leading_spaces,
@@ -442,13 +450,14 @@ void ccdb::continuous_table(const int banner, const std::vector<bool>& do_col_hi
                     .output_mode = print_table_context_t::output_mode_t::frame,
                     .external_banner = banner_content,
                     .first_banner_override = notification,
-                    .row_offset = lock_to_bottom ? std::numeric_limits<decltype(current_skip_lines)>::max() : current_skip_lines,
+                    .row_offset = requested_offset,
                     .max_row_offset = &max_skip_lines_,
                     .row_colors = color_code_overrides,
                     .screen_line_colors = focus_lines,
                     .output_stream = nullptr,
                     .show_search = &show_search,
                     .search_content = &search_content_buffer,
+                    .search_view = &search_view,
                     .search_cursor = &cursor_position,
                     .search_pattern = search_content,
                     .column_alignment = {alignment.begin(), alignment.end()},
@@ -477,7 +486,8 @@ void ccdb::continuous_table(const int banner, const std::vector<bool>& do_col_hi
                 frame_data.push({
                     .frame_index = ++frame_index,
                     .frame = std::move(frame_string),
-                    .clear = false
+                    .clear = false,
+                    .input_column = search_view.column
                 });
             }
 
@@ -496,6 +506,7 @@ void ccdb::continuous_table(const int banner, const std::vector<bool>& do_col_hi
                 if (compliment_data.skip_frame
                     || leading_spaces != leading_spaces_
                     || current_skip_lines != current_skip_lines_
+                    || right_click_y != -1
                     || mouse_y != mouse_y_
                     || mouse_x != mouse_x_
                     || window_size_change
@@ -503,7 +514,7 @@ void ccdb::continuous_table(const int banner, const std::vector<bool>& do_col_hi
                     || kill_connection != kill_connection_
                     || conn_show_detail != conn_show_detail_
                     || local_sort_by_from_watcher != sort_by_from_watcher_
-                    || local_cursor_position != cursor_position
+                    || search_view.paste_unavailable || revision != search_view.revision || local_cursor_position != cursor_position
                     || local_str_len != search_content_buffer.get().size()
                     || local_show_search != show_search
                     || search_focus_move != search_focus_move_
@@ -554,6 +565,23 @@ void ccdb::continuous_table(const int banner, const std::vector<bool>& do_col_hi
                 }
 
                 std::this_thread::sleep_for(std::chrono::milliseconds(10l));
+            }
+
+            // Resolve the click before ReturnContent refreshes or reorders the displayed rows.
+            const int clicked = right_click_y.exchange(-1);
+            const int header_rows = 5 + banner + banner_lines;
+            if (line_size >= 10 && col_size >= 4 && !skip_due_to_shrink && !window_size_change &&
+                clicked > header_rows && clicked < line_size - 1) {
+                const int first = std::min(requested_offset, max_skip_lines_.load());
+                const auto index = first + clicked - header_rows - 1;
+                if (index >= 0 && index < static_cast<int>(contentSize)) {
+                    const auto row = std::ranges::next(content.first, index, content.second);
+                    if (row != content.second) {
+                        set_active_focus(HashContent(*row));
+                        focused_container = &RememberFocus(&*row);
+                        if (right_click) right_click(&*row);
+                    }
+                }
             }
 
             if (leading_spaces_ > max_leading_spaces_) {
