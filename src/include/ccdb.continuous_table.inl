@@ -14,7 +14,7 @@ void ccdb::continuous_table(const int banner, const std::vector<bool>& do_col_hi
         const ColorsFn & GenerateOverrideColorInContent,
         const std::function<void(const ContainerType*)>& PressKey_P,
         const std::function<void(const ContainerType*)>& PressKey_K,
-        const std::function<void(const ContainerType*)>& right_click,
+        const std::function<bool(const ContainerType*)>& right_click,
         const TitlesFn & GetTitleForCurrentSession,
         const ValuesFn & GetTableValueForCurrentSession,
         const std::function<void(session_compliment_data_t*)>& FrameVisitEach,
@@ -578,7 +578,7 @@ void ccdb::continuous_table(const int banner, const std::vector<bool>& do_col_hi
                     if (row != content.second) {
                         set_active_focus(HashContent(*row));
                         focused_container = &RememberFocus(&*row);
-                        if (right_click) right_click(&*row);
+                        if (right_click && right_click(&*row)) show_info(sprint("Copied to the clipboard"), "INFO");
                     }
                 }
             }

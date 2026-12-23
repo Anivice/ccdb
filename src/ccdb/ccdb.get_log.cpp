@@ -220,7 +220,10 @@ void ccdb::ccdb::get_log()
         },
         [&pause_log_update](const auto *) { pause_log_update = !pause_log_update; },
         [](const auto *) {},
-        [](const log_frame_t *log) { search_editor::Clipboard::copy((*log)[2]); },
+        [](const log_frame_t *log) {
+            search_editor::Clipboard::copy((*log)[2]);
+            return true;
+        },
         [&]->StringScopeType {
             return {log_titles_.begin(), log_titles_.end()};
         },

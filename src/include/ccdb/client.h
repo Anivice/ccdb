@@ -421,7 +421,7 @@ namespace ccdb
             const ColorsFn & GenerateOverrideColorInContent,
             const std::function<void(const ContainerType *)> & PressKey_P,
             const std::function<void(const ContainerType *)> & PressKey_K,
-            const std::function<void(const ContainerType*)>& right_click,
+            const std::function<bool(const ContainerType*)>& right_click, // return true if copy is performed, notification will be sent on true
             const TitlesFn & GetTitleForCurrentSession,
             const ValuesFn & GetTableValueForCurrentSession,
             const std::function<void(session_compliment_data_t *)> & FrameVisitEach,

@@ -787,8 +787,9 @@ void ccdb::ccdb::get_connections(const std::vector<std::string>& command_vector)
                 } catch (...) { }
             }
         },
-        [](const connection_frame_t *row) {
+        [](const connection_frame_t *row)->bool {
             search_editor::Clipboard::copy(row->connection_data.metadata.raw_json);
+            return true;
         },
         [this, &title_this_session, &sort_by_local]()->StringScopeType
         {

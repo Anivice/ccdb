@@ -338,13 +338,33 @@ namespace {
             int width = 0;
         };
         std::vector<line_t> lines(1);
-        for (auto c : strip_color(ccdb::table_detail::decode(notice.text)))
+        auto message = strip_color(ccdb::table_detail::decode(notice.text));
+        std::ranges::replace(message, U'\t', U' ');
+        std::erase_if(message, [](char32_t c) {
+            return c != U'\n' && (c < 32 || (c >= 127 && c < 160));
+        });
+
+        int spaces = 0;
+        for (std::size_t i = 0; i < message.size(); ++i)
         {
-            if (c == U'\t') c = U' ';
-            if (c != U'\n' && (c < 32 || (c >= 127 && c < 160))) continue;
+            const auto c = message[i];
+            if (c == U' ') {
+                ++spaces;
+                continue;
+            }
             const int width = c == U'\n' ? 0 : UnicodeDisplayWidth::get_width(c);
-            if (c == U'\n' || lines.back().width + width > columns)
+            // Keep a word together when possible. Longer words continue by display cell.
+            int required = width;
+            if (spaces && lines.back().width && c != U'\n') {
+                for (auto j = i + 1; j < message.size() && required <= columns; ++j) {
+                    if (message[j] == U' ' || message[j] == U'\n') break;
+                    required += UnicodeDisplayWidth::get_width(message[j]);
+                }
+            }
+            if (!lines.back().width && spaces + width > columns) spaces = 0;
+            if (c == U'\n' || lines.back().width + spaces + required > columns)
             {
+                spaces = 0;
                 if (static_cast<int>(lines.size()) == rows || width > columns)
                 {
                     auto & last = lines.back();
@@ -360,6 +380,9 @@ namespace {
                 lines.emplace_back();
                 if (c == U'\n') continue;
             }
+            lines.back().text.append(spaces, U' ');
+            lines.back().width += spaces;
+            spaces = 0;
             lines.back().text += c;
             lines.back().width += width;
         }
@@ -656,7 +679,7 @@ namespace ccdb::table_detail {
             text_output << line_style << utf8::utf32to8(line) << color::no_color();
             text_output << std::endl;
         } else {
-            const auto index = static_cast<std::size_t>(rendered_line_count + 1);
+            const auto index = rendered_line_count + 1;
             const auto line_highlight_color = YES_HIGHLIGHTER_LINE_COLOR_CODE && index < context.screen_line_colors.size()
                 ? context.screen_line_colors[index] : std::string_view{};
             const std::u32string effective_color = utf8_to_u32(line_style + std::string(line_highlight_color));
