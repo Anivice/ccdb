@@ -60,7 +60,7 @@ public:
         int status = 0;
         std::string body;
         headers fields;
-        std::string header(const std::string &name) const;
+        [[nodiscard]] std::string header(const std::string &name) const;
         std::string expect(int expected_status) &&;
         friend std::ostream &operator<<(std::ostream &, const response &);
     };

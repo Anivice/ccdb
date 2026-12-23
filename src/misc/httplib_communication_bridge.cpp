@@ -23,6 +23,7 @@
 #include "utils/network.h"
 #include "utils/process.h"
 #include <algorithm>
+#include <cctype>
 #include <filesystem>
 #include <ostream>
 #include <utility>
@@ -32,17 +33,27 @@ using bridge = httplib_communication_bridge;
 struct bridge::implementation {
     httplib::Client client;
     explicit implementation(const std::string &origin) : client(origin) {}
+    implementation(const std::string &path, int port) : client(path, port) {}
 };
 
 bridge::httplib_communication_bridge(const std::string &origin, const options &settings)
-    : impl_(std::make_unique<implementation>(origin))
 {
     using ccdb::utils::getenv;
-    auto &client = impl_->client;
     std::string scheme, host, path;
-    if (!ccdb::utils::parse_url(origin, scheme, host, path))
-        throw std::invalid_argument("Invalid URL");
+    auto prefix = origin.substr(0, 8);
+    std::ranges::transform(prefix, prefix.begin(), [](unsigned char c) { return std::tolower(c); });
+    if (std::error_code ec; !prefix.starts_with("http://") && !prefix.starts_with("https://")
+        && std::filesystem::is_socket(origin, ec)) {
+        // The host/port overload preserves relative paths. AF_UNIX ignores the port.
+        impl_ = std::make_unique<implementation>(origin, 80);
+        impl_->client.set_address_family(AF_UNIX);
+    } else {
+        if (!ccdb::utils::parse_url(origin, scheme, host, path))
+            throw std::invalid_argument("Invalid URL");
+        impl_ = std::make_unique<implementation>(origin);
+    }
 
+    auto &client = impl_->client;
     if (settings.timeout_seconds > 0) {
         client.set_read_timeout(settings.timeout_seconds, 0);
         client.set_write_timeout(settings.timeout_seconds, 0);
@@ -52,7 +63,7 @@ bridge::httplib_communication_bridge(const std::string &origin, const options &s
     client.set_decompress(settings.decompress);
     if (!settings.bearer_token.empty())
         client.set_default_headers({{"Authorization", "Bearer " + settings.bearer_token}});
-    if (settings.use_environment_proxy) {
+    if (!scheme.empty() && settings.use_environment_proxy) {
         std::string proxy;
         int port;
         if (ccdb::utils::parse_proxy(getenv(scheme + "_proxy"), proxy, port))
@@ -60,25 +71,23 @@ bridge::httplib_communication_bridge(const std::string &origin, const options &s
     }
 
     if (scheme != "https") return;
-    if (settings.disable_verification) {
+    if (settings.disable_verification || getenv("DISABLE_SERVER_CERTIFICATE_VERIFICATION") == "true") {
         client.enable_server_certificate_verification(false);
     } else if (!settings.ca_certificate.empty()) {
         client.set_ca_cert_path(settings.ca_certificate);
         client.enable_server_certificate_verification(true);
-    } else if (getenv("DISABLE_SERVER_CERTIFICATE_VERIFICATION") == "true") {
-        client.enable_server_certificate_verification(false);
     } else {
         client.enable_server_certificate_verification(true);
 #ifndef __WINDOWS_MSVC_BUILD__
-        const auto prefix = getenv("PREFIX");
-        const std::string paths[] = {
+        const auto path_prefix = getenv("PREFIX");
+        static const std::string paths [] = {
             getenv("SSL_CERTIFICATE"),
-            prefix + "/etc/ssl/certs/ca-certificates.crt",
-            prefix + "/etc/ssl/certs/ca-bundle.trust.crt",
-            prefix + "/etc/ssl/cert.pem",
-            prefix + "/etc/tls/cert.pem",
-            prefix + "/etc/pki/ca-trust/extracted/openssl/ca-bundle.trust.crt",
-            prefix + "/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem",
+            path_prefix + "/etc/ssl/certs/ca-certificates.crt",
+            path_prefix + "/etc/ssl/certs/ca-bundle.trust.crt",
+            path_prefix + "/etc/ssl/cert.pem",
+            path_prefix + "/etc/tls/cert.pem",
+            path_prefix + "/etc/pki/ca-trust/extracted/openssl/ca-bundle.trust.crt",
+            path_prefix + "/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem",
         };
         for (const auto &file : paths) {
             if (!file.empty() && std::filesystem::exists(file)) {
