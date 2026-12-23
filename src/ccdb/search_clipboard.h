@@ -46,7 +46,6 @@ namespace ccdb::search_editor {
             local = Desktop::read();
 #endif
             deadline = Clock::now() + std::chrono::seconds(5);
-            std::cout << "\033]52;c;?\007" << std::flush;
         }
 
         void cancel() {
