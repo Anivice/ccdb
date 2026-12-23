@@ -21,10 +21,14 @@
 #pragma once
 
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace ccdb::utils
 {
+    /// Assumes a valid IPv4 or IPv6 literal without a port.
+    [[nodiscard]] bool is_this_address_IPv6(std::string_view address) noexcept;
+
     // Comparator semantics:
     //
     // 1. If both strings match the requested URL-like shape,

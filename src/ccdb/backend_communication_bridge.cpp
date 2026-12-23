@@ -85,6 +85,10 @@ void backend_communication_bridge::update_from_connections(const std::string& in
             const auto sniffHost = std::string(connection["metadata"]["sniffHost"]);
             const auto host = sniffHost.empty() ? std::string(connection["metadata"]["host"]) : sniffHost;
             auto dest = std::string(connection["metadata"]["destinationIP"]);
+            if (const bool being_ipv6_destination = ccdb::utils::is_this_address_IPv6(dest); being_ipv6_destination) {
+                dest = "[" + dest + "]";
+            }
+
             if (const auto remoteIP = std::string(connection["metadata"]["remoteDestination"]);
                 dest.empty() && remoteIP != "127.0.0.1") { dest = remoteIP; }
             const auto dest_port = std::string(connection["metadata"]["destinationPort"]);

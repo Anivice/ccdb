@@ -198,7 +198,8 @@ private:
     void update_from_memory(const std::string& info);
 
 public:
-    using proxy_info_summary_t = std::pair < decltype(proxy_groups), tsl::hopscotch_map < std::string /* proxy name */, int /* latency in ms */ > /* proxy_latency */ >;
+    using proxy_info_summary_t = std::pair < decltype(proxy_groups),
+        tsl::hopscotch_map < std::string /* proxy name */, int /* latency in ms */ > /* proxy_latency */ >;
     [[nodiscard]] uint64_t get_current_upload_speed() const { return current_upload_speed.load(); }
     [[nodiscard]] uint64_t get_current_download_speed() const { return current_download_speed.load(); }
     [[nodiscard]] uint64_t get_total_uploaded_bytes() const { return total_uploaded_bytes.load(); }

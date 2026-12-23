@@ -128,6 +128,11 @@ bool ccdb::utils::sort_url_if_fit(const std::string& a, const std::string& b)  {
     return url_sort::sort_url_if_fit(a, b);
 }
 
+bool ccdb::utils::is_this_address_IPv6(const std::string_view address) noexcept
+{
+    return address.find(':') != std::string_view::npos;
+}
+
 bool ccdb::utils::parse_url(const std::string& url, std::string& scheme, std::string& host, std::string& path)
 {
     const std::regex re(R"(^(\w+)://([^/]+(:\d+)?)(/.*)?$)");
