@@ -78,16 +78,17 @@ bridge::httplib_communication_bridge(const std::string &origin, const options &s
         client.enable_server_certificate_verification(true);
     } else {
         client.enable_server_certificate_verification(true);
-#ifndef __WINDOWS_MSVC_BUILD__
         const auto path_prefix = getenv("PREFIX");
         static const std::string paths [] = {
             getenv("SSL_CERTIFICATE"),
+#ifndef __WINDOWS_MSVC_BUILD__
             path_prefix + "/etc/ssl/certs/ca-certificates.crt",
             path_prefix + "/etc/ssl/certs/ca-bundle.trust.crt",
             path_prefix + "/etc/ssl/cert.pem",
             path_prefix + "/etc/tls/cert.pem",
             path_prefix + "/etc/pki/ca-trust/extracted/openssl/ca-bundle.trust.crt",
             path_prefix + "/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem",
+#endif //__WINDOWS_MSVC_BUILD__
         };
         for (const auto &file : paths) {
             if (!file.empty() && std::filesystem::exists(file)) {
@@ -95,7 +96,6 @@ bridge::httplib_communication_bridge(const std::string &origin, const options &s
                 break;
             }
         }
-#endif
     }
 }
 
