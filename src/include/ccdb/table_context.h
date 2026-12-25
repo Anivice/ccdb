@@ -51,6 +51,16 @@ namespace ccdb
         int column = 0; // Written and consumed by the frame producer only.
     };
 
+    struct notification_view_t {
+        // The input watcher posts actions. Only the frame producer owns the viewport.
+        std::atomic_bool active{false}, dismiss{false};
+        std::atomic_int dx{0}, dy{0}, pages{0}, horizontal_edge{0};
+        std::vector<std::string> lines;
+        int width = 0, left = 0, top = 0;
+
+        bool pending() const { return dismiss || dx != 0 || dy != 0 || pages != 0 || horizontal_edge != 0; }
+    };
+
     struct print_table_context_t
     {
         enum class output_mode_t
@@ -69,6 +79,7 @@ namespace ccdb
         struct notification_t {
             std::string_view text;
             std::string_view foreground;
+            notification_view_t * view = nullptr;
         } notification{};
         int row_offset = 0; // Data rows skipped at the top.
         std::atomic_int * max_row_offset = nullptr;

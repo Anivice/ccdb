@@ -26,6 +26,7 @@
 
 using namespace ccdb::utils;
 
+static constexpr int scrollable_timeout = -100;
 static constexpr int suggestion_timeout_ms = 60000;
 
 void ccdb::ccdb::continuous_table_state_t::show_info(const std::string_view msg, const std::string_view level, const int timeout)
@@ -79,7 +80,7 @@ void ccdb::ccdb::execute_table_command(const String & command, continuous_table_
         if (!utf8::is_valid(text.begin(), text.end()) || text.find('\0') != String::npos)
             text = sprint("Binary output (", text.size(), " bytes)");
         else if (text.back() == '\n') text.pop_back();
-        state.show_info(text, level);
+        state.show_info(text, level, scrollable_timeout);
     };
     notify(std::move(output).str(), "INFO");
     notify(std::move(errors).str(), "ERROR");
@@ -182,19 +183,37 @@ bool ccdb::ccdb::continuous_table_state_t::notice_expired() const
 {
     if (notices.empty()) return false;
     const auto & notice = notices.front();
+    if (notice.timeout == scrollable_timeout) return false;
     const auto duration = notice.timeout <= 0 ? 3000 / notices.size() : notice.timeout;
     return std::chrono::steady_clock::now() - notice.since >= std::chrono::milliseconds(duration);
 }
 
 ccdb::print_table_context_t::notification_t ccdb::ccdb::continuous_table_state_t::notification()
 {
-    if (notice_expired())
+    auto & view = notification_view;
+    if (view.dismiss.exchange(false) || notice_expired())
     {
+        view.active = false;
+        view.dx = view.dy = view.pages = view.horizontal_edge = 0;
+        view.left = view.top = view.width = 0;
+        view.lines.clear();
         notices.erase(notices.begin());
         if (!notices.empty()) notices.front().since = std::chrono::steady_clock::now();
     }
     if (notices.empty()) return {};
-    return {notices.front().text, notices.front().foreground};
+    const auto & notice = notices.front();
+    if (notice.timeout != scrollable_timeout) return {notice.text, notice.foreground};
+
+    if (!view.active) {
+        std::istringstream input(strip_color(notice.text));
+        for (String line; std::getline(input, line);) {
+            std::ranges::replace(line, '\t', ' ');
+            view.width = std::max(view.width, table_detail::display_width(line));
+            view.lines.push_back(std::move(line));
+        }
+        view.active = true;
+    }
+    return {notice.text, notice.foreground, &view};
 }
 
 std::pair<int, std::string> ccdb::ccdb::continuous_table_state_t::external_banner(const String & banner_command)

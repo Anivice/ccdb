@@ -504,7 +504,7 @@ void ccdb::ccdb::get_conn_input_watcher(const get_conn_input_watcher_context_t &
         cursor_position,
         search_focus_move,
         tab_suggestion_requested,
-        reset_completion, search_view, right_click_y ] = context;
+        reset_completion, search_view, right_click_y, notification_view ] = context;
 
 
     auto& running = *running_ptr;
@@ -767,7 +767,9 @@ void ccdb::ccdb::get_conn_input_watcher(const get_conn_input_watcher_context_t &
     auto expire_sequence = [&] {
         // Wait for the sequence timeout so arrow keys, Alt keys and mouse
         // reports are not mistaken for a standalone Escape.
-        if (sequence.matches("^[") && show_search && show_search->load()) {
+        if (sequence.matches("^[") && notification_view && notification_view->active) {
+            notification_view->dismiss = true;
+        } else if (sequence.matches("^[") && show_search && show_search->load()) {
             clipboard.cancel();
             set_editing(false);
             // Submit an empty command to reuse completion cleanup without
@@ -825,7 +827,7 @@ void ccdb::ccdb::get_conn_input_watcher(const get_conn_input_watcher_context_t &
         }
 
         // Preserve the original immediate one-byte commands.
-        if (sequence.empty()) {
+        if (sequence.empty() && !(notification_view && notification_view->active)) {
             if (*ch == '/' && show_search && !show_search->load()) {
                 input_history.begin();
                 deselect();
@@ -866,6 +868,25 @@ void ccdb::ccdb::get_conn_input_watcher(const get_conn_input_watcher_context_t &
         if (encoded == "^[[200~") {
             sequence.clear();
             pasting = true;
+            continue;
+        }
+        if (notification_view && notification_view->active) {
+            if (encoded == "^[" || encoded == "^[[" || encoded == "^[O" ||
+                encoded == "^[[1" || encoded == "^[[4" || encoded == "^[[5" ||
+                encoded == "^[[6" || encoded == "^[[7" || encoded == "^[[8") continue;
+            if (encoded == "^[[A" || encoded == "^[OA") --notification_view->dy;
+            if (encoded == "^[[B" || encoded == "^[OB") ++notification_view->dy;
+            if (encoded == "^[[C" || encoded == "^[OC") ++notification_view->dx;
+            if (encoded == "^[[D" || encoded == "^[OD") --notification_view->dx;
+            if (encoded == "^[[5~") --notification_view->pages;
+            if (encoded == "^[[6~") ++notification_view->pages;
+            const bool home = encoded == "^[[H" || encoded == "^[OH" || encoded == "^[[1~" || encoded == "^[[7~";
+            const bool end = encoded == "^[[F" || encoded == "^[OF" || encoded == "^[[4~" || encoded == "^[[8~";
+            if (home || end) {
+                notification_view->dx = 0;
+                notification_view->horizontal_edge = home ? -1 : 1;
+            }
+            sequence.clear();
             continue;
         }
         if (const bool search_mode = show_search && show_search->load(); search_mode) {

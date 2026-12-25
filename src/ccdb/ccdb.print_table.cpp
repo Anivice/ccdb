@@ -333,6 +333,33 @@ namespace {
         const int rows = context.terminal_height - 4;
         if (notice.text.empty() || columns < 1 || rows < 1) return {};
 
+        const auto style = ccdb::color::no_color() + ccdb::color::bg_color(0,0,0)
+            + std::string(notice.foreground);
+        if (auto * view = notice.view) {
+            const int height = static_cast<int>(view->lines.size());
+            const int inner = std::clamp(view->width, 1, columns);
+            const int visible = std::min(rows, height);
+            const int max_left = std::max(0, view->width - inner);
+            if (const int edge = view->horizontal_edge.exchange(0))
+                view->left = edge < 0 ? 0 : max_left;
+            view->left = std::clamp(view->left + view->dx.exchange(0), 0, max_left);
+            const int shift = view->dy.exchange(0) + view->pages.exchange(0) * visible;
+            view->top = std::clamp(view->top + shift, 0, height - visible);
+            notification_box_t box;
+            box.width = inner + 2;
+            const auto edge = utf8::utf32to8(std::u32string(inner, U'─'));
+            box.rows.push_back(style + "┌" + edge + "┐");
+            for (int i = 0; i < visible; ++i) {
+                auto & row = box.rows.emplace_back(style + "│");
+                const int printed = ccdb::table_detail::append_pager_line(
+                    row, view->lines[view->top + i], view->left, inner);
+                row.append(inner - printed, ' ');
+                row += "│";
+            }
+            box.rows.push_back(style + "└" + edge + "┘");
+            return box;
+        }
+
         struct line_t {
             std::u32string text;
             int width = 0;
@@ -391,8 +418,6 @@ namespace {
         for (const auto & line : lines) inner = std::max(inner, line.width);
         notification_box_t box;
         box.width = inner + 2;
-        const auto style = ccdb::color::no_color() + ccdb::color::bg_color(0,0,0)
-            + std::string(notice.foreground);
         const auto edge = utf8::utf32to8(std::u32string(inner, U'─'));
         box.rows.push_back(style + "┌" + edge + "┐");
         for (const auto & line : lines)

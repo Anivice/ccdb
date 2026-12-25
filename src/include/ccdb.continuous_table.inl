@@ -96,7 +96,7 @@ void ccdb::continuous_table(const int banner, const std::vector<bool>& do_col_hi
                                get_conn_input_watcher_context_t{&running, &leading_spaces_, &max_leading_spaces_, &current_skip_lines_, &max_skip_lines_,
                                &mouse_x_, &mouse_y_, &space_pressed_, &kill_connection_, &focus_to_highlight_, &conn_show_detail_, &sort_by_from_watcher_, &atm_focus_,
                                &pause_input_watcher, &show_search, &search_content_buffer, &cursor_position, &search_focus_move_,
-                               &tab_suggestion_requested, &reset_completion, &search_view, &right_click_y});
+                               &tab_suggestion_requested, &reset_completion, &search_view, &right_click_y, &state.notification_view});
 
     const auto show_info = [&](const std::string_view msg, const std::string_view level, const int timeout = -1) {
         state.show_info(msg, level, timeout);
@@ -513,7 +513,7 @@ void ccdb::continuous_table(const int banner, const std::vector<bool>& do_col_hi
                     || skip_due_to_shrink
                     || local_space_pressed != space_pressed_
                     || local_tab_suggestion != tab_suggestion_requested
-                    || state.notice_expired()
+                    || state.notice_expired() || state.notification_view.pending()
                 )
                 {
                     if (window_size_change || (ENABLE_CLEAR_ON_SHRINK && skip_due_to_shrink

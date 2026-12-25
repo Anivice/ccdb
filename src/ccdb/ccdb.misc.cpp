@@ -259,7 +259,91 @@ void ccdb::ccdb::display(NotificationType < frame_data_t > & frame, const std::a
     }
 }
 
-// #ifdef __WINDOWS_MSVC_BUILD__
+int ccdb::table_detail::append_pager_line(std::string & result, const std::string & line,
+    int skip_leading_spaces, int view_cols)
+{
+    int printed = 0;
+    bool previous_char_visible = false;
+    const auto text = utf8_to_u32(line);
+    std::int64_t source_col = 0;
+    const std::int64_t left = skip_leading_spaces;
+    const std::int64_t right = left + view_cols;
+
+    for (std::size_t i = 0; i < text.size();)
+    {
+        // Preserve SGR color/style sequences, including those
+        // before the left edge, without counting their width.
+        if (text[i] == U'\033')
+        {
+            if (i + 1 < text.size() && text[i + 1] == U'[')
+            {
+                std::size_t end = i + 2;
+                while (end < text.size() &&
+                       !(text[end] >= U'@' && text[end] <= U'~'))
+                {
+                    ++end;
+                }
+
+                if (end == text.size())
+                    break;
+
+                if (text[end] == U'm') {
+                    result += utf8::utf32to8(
+                        text.substr(i, end - i + 1));
+                }
+
+                i = end + 1;
+                continue;
+            }
+
+            ++i;
+            continue;
+        }
+
+        const char32_t ch = text[i++];
+
+        // Input rows contain printable text and SGR styling.
+        if (ch < U' ' || (ch >= U'\x7f' && ch < U'\xa0'))
+            continue;
+
+        const int width = UnicodeDisplayWidth::get_width(ch);
+        if (width < 0)
+            continue;
+
+        if (width == 0)
+        {
+            if (previous_char_visible)
+                result += utf8::utf32to8(std::u32string(1, ch));
+            continue;
+        }
+
+        if (source_col >= right)
+            break;
+
+        const auto begin = source_col;
+        const auto end = source_col + width;
+        source_col = end;
+        previous_char_visible = false;
+
+        if (end <= left)
+            continue;
+
+        const int visible = static_cast<int>(
+            std::min(end, right) - std::max(begin, left));
+
+        if (begin < left || end > right) {
+            // A clipped wide character becomes blank cells.
+            result.append(visible, ' ');
+        } else {
+            result += utf8::utf32to8(std::u32string(1, ch));
+            previous_char_visible = true;
+        }
+
+        printed += visible;
+    }
+    return printed;
+}
+
 static std::string slide_window(
     const std::vector<std::string>& frame,
     int frame_width,
@@ -318,84 +402,7 @@ static std::string slide_window(
 
         if (source_row < frame.size() && view_cols > 0)
         {
-            bool previous_char_visible = false;
-            const auto text = utf8_to_u32(frame[source_row]);
-            std::int64_t source_col = 0;
-            const std::int64_t left = skip_leading_spaces;
-            const std::int64_t right = left + view_cols;
-
-            for (std::size_t i = 0; i < text.size();)
-            {
-                // Preserve SGR color/style sequences, including those
-                // before the left edge, without counting their width.
-                if (text[i] == U'\033')
-                {
-                    if (i + 1 < text.size() && text[i + 1] == U'[')
-                    {
-                        std::size_t end = i + 2;
-                        while (end < text.size() &&
-                               !(text[end] >= U'@' && text[end] <= U'~'))
-                        {
-                            ++end;
-                        }
-
-                        if (end == text.size())
-                            break;
-
-                        if (text[end] == U'm') {
-                            result += utf8::utf32to8(
-                                text.substr(i, end - i + 1));
-                        }
-
-                        i = end + 1;
-                        continue;
-                    }
-
-                    ++i;
-                    continue;
-                }
-
-                const char32_t ch = text[i++];
-
-                // Input rows contain printable text and SGR styling.
-                if (ch < U' ' || (ch >= U'\x7f' && ch < U'\xa0'))
-                    continue;
-
-                const int width = UnicodeDisplayWidth::get_width(ch);
-                if (width < 0)
-                    continue;
-
-                if (width == 0)
-                {
-                    if (previous_char_visible)
-                        append_char(ch);
-                    continue;
-                }
-
-                if (source_col >= right)
-                    break;
-
-                const auto begin = source_col;
-                const auto end = source_col + width;
-                source_col = end;
-                previous_char_visible = false;
-
-                if (end <= left)
-                    continue;
-
-                const int visible = static_cast<int>(
-                    std::min(end, right) - std::max(begin, left));
-
-                if (begin < left || end > right) {
-                    // A clipped wide character becomes blank cells.
-                    result.append(visible, ' ');
-                } else {
-                    append_char(ch);
-                    previous_char_visible = true;
-                }
-
-                printed += visible;
-            }
+            printed = ccdb::table_detail::append_pager_line(result, frame[source_row], skip_leading_spaces, view_cols);
         }
 
         result += reset;

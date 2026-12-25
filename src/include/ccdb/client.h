@@ -323,6 +323,7 @@ namespace ccdb
             std::atomic_bool * reset_completion{};
             search_view_t * search_view = nullptr;
             std::atomic_int * right_click_y = nullptr;
+            notification_view_t * notification_view = nullptr;
         };
 
         /// Input watcher that sets running flag when q is pressed, and changes
@@ -377,6 +378,7 @@ namespace ccdb
                 std::chrono::steady_clock::time_point since;
             };
             std::vector<notice_t> notices;
+            notification_view_t notification_view;
             String previous_command;
             int previous_cursor = -1;
             std::vector<String> base_args;

@@ -60,6 +60,7 @@ namespace ccdb
         inline const std::string & text(const std::reference_wrapper<std::string> value)
         { return value.get(); }
         int display_width(std::string_view);
+        int append_pager_line(std::string & output, const std::string & line, int left, int columns);
         std::u32string decode(std::string_view);
         std::string make_border(std::span<const int>, const char *);
         void append_cell(std::string &, std::string_view, int, int);
