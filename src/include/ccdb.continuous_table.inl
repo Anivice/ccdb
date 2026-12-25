@@ -7,6 +7,8 @@ template <typename ContainerType, typename ConstantIteratorType, typename ScopeT
 requires (std::is_same_v<ScopeType, std::pair<ConstantIteratorType, ConstantIteratorType>> && Iterator<ConstantIteratorType>)
 void ccdb::continuous_table(const int banner, const std::vector<bool>& do_col_hide,
         const std::vector<int>& alignment,
+        const CommandType<ContainerType, ScopeType> & local_commands,
+        const CommandAutoCompleteType & local_completions,
         const ContentFn & ReturnContent,
         const BannerFn & GenerateBanner,
         const HashFn & HashContent,
@@ -50,6 +52,7 @@ void ccdb::continuous_table(const int banner, const std::vector<bool>& do_col_hi
     std::atomic_bool running = true;
     std::atomic_bool window_size_change = false;
     continuous_table_state_t state;
+    for (const auto & name : local_commands | std::views::keys) state.local_names.push_back(name);
     session_compliment_data_t compliment_data = {
         .leading_spaces_ = &leading_spaces_,
         .max_leading_spaces_ = &max_leading_spaces_,
@@ -377,7 +380,7 @@ void ccdb::continuous_table(const int banner, const std::vector<bool>& do_col_hi
                 if (auto command_input = utf8::utf32to8(search_content_buffer.get());
                     !command_input.empty() && command_input.front() == ':')
                 {
-                    state.complete_command(std::move(command_input), auto_completion,
+                    state.complete_command(std::move(command_input), auto_completion, local_completions,
                                            tab_suggestion_requested, cursor_position, search_content_buffer);
                 }
 
@@ -398,7 +401,12 @@ void ccdb::continuous_table(const int banner, const std::vector<bool>& do_col_hi
                     if (!input_buffer_content.empty() && input_buffer_content.front() == ':')
                     {
                         input_buffer_content.erase(input_buffer_content.begin());
-                        execute_table_command(input_buffer_content, state);
+                        execute_table_command(input_buffer_content, state, [&](CommandVectorType args) {
+                            const auto cmd = local_commands.find(args.front());
+                            if (cmd == local_commands.end()) return false;
+                            print(cmd->second(page_at(current_skip_lines), args, &compliment_data));
+                            return true;
+                        });
                         command_executed = true;
                     }
                     else

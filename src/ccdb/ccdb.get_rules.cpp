@@ -32,12 +32,19 @@ void ccdb::ccdb::get_rules()
 {
     try
     {
+        bool hide_disabled_rules = false;
+        tsl::hopscotch_map<int, bool> enable_disabled_rules;
         const std::string disabled_rule_color = color::color24(128,128,128,32,32,32);
         auto refresh_rules = [&](std::vector<std::vector<std::string>> & table_vals,
             OverrideColorType & line_color_overrides)
         {
+            enable_disabled_rules.clear();
             for (const auto &rule : backend_instance.get_rules()) {
-                if (rule.disabled) line_color_overrides.emplace(rule.index, disabled_rule_color);
+                if (rule.disabled) {
+                    enable_disabled_rules.emplace(rule.index, true);
+                    if (hide_disabled_rules) continue;
+                    line_color_overrides.emplace(table_vals.size(), disabled_rule_color);
+                }
                 table_vals.push_back({std::to_string(rule.index), rule.type, rule.payload, rule.proxy,
                     rule.disabled ? "Disabled" : "Enabled", std::to_string(rule.hits), std::to_string(rule.misses)});
             }
@@ -61,12 +68,31 @@ void ccdb::ccdb::get_rules()
         using frame_t = std::vector<std::string>;
         using const_iterator = std::vector<frame_t>::const_iterator;
         using ScopeType = std::pair<const_iterator /* begin */, const_iterator /* end */>;
+        using ArgsCopyScope = const ScopeType &;
 
         frame_t focused_snapshot;
         continuous_table < frame_t, const_iterator, ScopeType >
         (
             0,
             {}, {2, 2, 2, 2, 2, 2, 2},
+            {
+                {"disableAllMissedRules", [&](ArgsCopyScope, CommandVectorType, const auto *) -> String {
+                    tsl::hopscotch_map<int, bool> enabled;
+                    for (const auto & rule : table_vals)
+                        if (rule[5] == "0") enabled.emplace(convertToNumber<int>(rule.front()), false);
+                    now = std::chrono::steady_clock::now() - std::chrono::seconds(10);
+                    return enabled.empty() ? String{} : backend_instance.set_rule_enabled(enabled);
+                }},
+                {"enableAllRules", [&](ArgsCopyScope, CommandVectorType, const auto *) -> String {
+                    now = std::chrono::steady_clock::now() - std::chrono::seconds(10);
+                    return enable_disabled_rules.empty() ? String{} : backend_instance.set_rule_enabled(enable_disabled_rules);
+                }},
+                {"toggleHideAllDisabledRules", [&](ArgsCopyScope, CommandVectorType, const auto *) -> String {
+                    hide_disabled_rules = !hide_disabled_rules;
+                    now = std::chrono::steady_clock::now() - std::chrono::seconds(10);
+                    return {};
+                }},
+            }, {},
             [&](const session_compliment_data_t *)->ScopeType
             {
                 if (const auto cur = std::chrono::steady_clock::now();
@@ -90,7 +116,7 @@ void ccdb::ccdb::get_rules()
             [&](const auto * frame)
             {
                 const auto index = convertToNumber<int>(frame->front());
-                backend_instance.set_rule_enabled({{index, line_color_overrides.contains(index)}});
+                backend_instance.set_rule_enabled({{index, enable_disabled_rules.contains(index)}});
                 now = std::chrono::steady_clock::now() - std::chrono::seconds(10);
             },
             {}, // No right-click action for rules.

@@ -358,6 +358,7 @@ namespace ccdb
 
         const std::string history_file_loc = utils::getenv("HOME") + "/.cache/ccdb/ccdb_history";
 
+        using CommandVectorType = const std::vector<std::string> &;
         struct session_compliment_data_t
         {
             std::atomic_int * leading_spaces_;
@@ -368,6 +369,11 @@ namespace ccdb
             bool skip_frame;
             std::function<void(std::string_view, std::string_view)> show_info;
         };
+        template < typename ContainerType, typename ScopeType >
+        using CommandType = tsl::hopscotch_map < std::string, std::function<std::string(const ScopeType &,
+            CommandVectorType, const session_compliment_data_t *)>>;
+        using CommandAutoCompleteType = tsl::hopscotch_map < std::string, std::vector<std::vector<std::string>>>;
+        using LocalCommandHandler = std::function<bool(CommandVectorType)>;
         using SearchMatches = std::vector<std::pair<std::string_view, bool>>;
 
         struct continuous_table_state_t {
@@ -385,6 +391,7 @@ namespace ccdb
             int arg = -1;
             int suggestion = -1;
             std::vector<String> suggestions;
+            std::vector<String> local_names;
             const String focus_color = "\033[07m";
             const String selected_color = color::color(5,5,0);
             std::map<HashType, String> focused_ids;
@@ -396,11 +403,11 @@ namespace ccdb
             [[nodiscard]] bool notice_expired() const;
             print_table_context_t::notification_t notification();
             void set_active_focus(std::string_view);
-            void complete_command(String, const decltype(auto_completion) &,
+            void complete_command(String, const decltype(auto_completion) &, const CommandAutoCompleteType &,
                                   std::atomic_int &, std::atomic_int &, ccdb_atomic_t<std::u32string> &);
             static std::pair<int, String> external_banner(const String &);
         };
-        void execute_table_command(const String &, continuous_table_state_t &);
+        void execute_table_command(const String &, continuous_table_state_t &, const LocalCommandHandler &);
         // Range callbacks return references/views into callback-owned storage valid
         // until rendering completes. RememberFocus owns any snapshot needed after
         // ReturnContent invalidates its previous range; nullptr requests the initial
@@ -411,6 +418,8 @@ namespace ccdb
         requires (std::is_same_v<ScopeType, std::pair<ConstantIteratorType, ConstantIteratorType>> && Iterator<ConstantIteratorType>)
         void continuous_table(int banner, const std::vector < bool > & do_col_hide,
             const std::vector<int> & alignment,
+            const CommandType<ContainerType, ScopeType> & local_commands,
+            const CommandAutoCompleteType & local_completions,
             const ContentFn & ReturnContent,
             const BannerFn & GenerateBanner,
             const HashFn & HashContent,

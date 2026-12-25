@@ -48,7 +48,8 @@ void ccdb::ccdb::continuous_table_state_t::clear_completion()
     suggestion = -1;
 }
 
-void ccdb::ccdb::execute_table_command(const String & command, continuous_table_state_t & state)
+void ccdb::ccdb::execute_table_command(const String & command, continuous_table_state_t & state,
+    const LocalCommandHandler & run_local)
 {
     std::ostringstream output, errors;
     {
@@ -69,7 +70,12 @@ void ccdb::ccdb::execute_table_command(const String & command, continuous_table_
         outstream_override_stdout = &output;
         outstream_override_stderr = &errors;
         try {
-            (void)handler(split_via_history(command, " \t\n|>"));
+            const auto args = split_via_history(command, " \t\n|>");
+            // Keep operators on the host path, including its table shell restrictions.
+            const bool has_operator = std::ranges::any_of(args, [](const auto & token) {
+                return token == "|" || token == ">";
+            });
+            if (!args.empty() && (has_operator || !run_local(args))) (void)handler(args);
         } catch (const std::exception & e) {
             print<is_error>(std::string_view(e.what()), '\n');
         }
@@ -109,7 +115,8 @@ void ccdb::ccdb::continuous_table_state_t::set_active_focus(std::string_view nex
 }
 
 void ccdb::ccdb::continuous_table_state_t::complete_command(String command_input,
-    const decltype(auto_completion) & generate, std::atomic_int & tab_suggestion_requested,
+    const decltype(auto_completion) & generate, const CommandAutoCompleteType & local_completions,
+    std::atomic_int & tab_suggestion_requested,
     std::atomic_int & cursor_position, ccdb_atomic_t<std::u32string> & search_content_buffer)
 {
     const int tab_request = tab_suggestion_requested.exchange(0);
@@ -135,7 +142,17 @@ void ccdb::ccdb::continuous_table_state_t::complete_command(String command_input
         if (base_args.empty() || (base_args.front() != "$" &&
             std::ranges::none_of(base_args, [](const auto & token) { return token == "|"; })))
         {
-            suggestions = Readline::completion_candidates(base_args, arg, generate);
+            if (arg == 0) {
+                suggestions = Readline::completion_candidates(base_args, arg, generate);
+                for (const auto & name : local_names)
+                    if (std::ranges::find(suggestions, name) == suggestions.end()) suggestions.push_back(name);
+            } else if (std::ranges::find(local_names, base_args.front()) != local_names.end()) {
+                if (const auto it = local_completions.find(base_args.front());
+                    it != local_completions.end() && static_cast<size_t>(arg) <= it->second.size())
+                    suggestions = it->second[arg - 1];
+            } else {
+                suggestions = Readline::completion_candidates(base_args, arg, generate);
+            }
             std::erase_if(suggestions, [&](const String & candidate) {
                 return candidate == "$" || candidate == "|" || !candidate.starts_with(prefix);
             });
