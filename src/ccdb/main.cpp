@@ -451,7 +451,6 @@ main
             return EXIT_FAILURE;
         }
 
-
         if (parsed.contains("execute")) {
             ccdb::ccdb ccdb(backend, token, latency_url, utils::split_via_history(parsed.at("execute")));
         } else {

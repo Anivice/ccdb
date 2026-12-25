@@ -1,0 +1,57 @@
+name: Linux Automatic Nightly AppImage Build for ARM64 - MaxmindGeoIPAwareSort
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-24.04-arm
+    env:
+      FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 2
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            build-essential \
+            software-properties-common \
+            apt-transport-https \
+            cmake make git gettext patchelf libtool ninja-build
+
+      - name: Configure and Build
+        run: |
+          set -euo pipefail
+          mkdir build;
+          cd build
+          { cmake ../src -DCCDB_WITH_GEOIP_AWARE_IP_SORTING=True -D CCDB_COMPILE_WITH_IMG="True" -D OPENSSL_TARGET="linux-aarch64" -D OPENSSL_LIBP="lib" -D CCDB_APPIMAGE_BUILD=True -G Ninja \
+            && ninja -j 1 static_ccdb; } | tee /tmp/log.txt
+      - name: Upload log artifact
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: build-log
+          path: /tmp/log.txt
+
+      - name: Package binaries
+        run: |
+          cd build && tar -czf ../ccdb.tar.gz *.AppImage
+
+      - name: Upload GeoIP build
+        uses: actions/upload-artifact@v6
+        with:
+          name: ccdb-linux-aarch64-AppImage-MaxmindGeoIPAwareSort
+          path: ccdb.tar.gz
+          if-no-files-found: error

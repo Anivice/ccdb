@@ -1,0 +1,89 @@
+name: Linux Automatic Static Nightly Build - MaxmindGeoIPAwareSort
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-test:
+    name: Build ${{ matrix.arch }}
+    runs-on: ubuntu-latest
+
+    strategy:
+      fail-fast: false
+      matrix:
+        arch:
+          - x86_64
+          - i586
+          - aarch64
+          - armv7hf
+
+    env:
+      CCDB_WITH_GEOIP_AWARE_IP_SORTING: "True"
+      FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+      ARCH: ${{ matrix.arch }}
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 2
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            build-essential \
+            software-properties-common \
+            apt-transport-https \
+            cmake \
+            make \
+            musl \
+            qemu-user \
+            qemu-user-binfmt \
+            binfmt-support \
+            xxd \
+            git \
+            gettext
+
+          sudo update-binfmts --enable qemu-arm
+          sudo update-binfmts --enable qemu-aarch64
+
+          git clone \
+            https://github.com/Anivice/ccdb-toolchains \
+            toolchains \
+            --depth=1
+
+      - name: Configure and Build
+        run: |
+          set -euo pipefail
+          ./src/configure.sh \
+            "$ARCH" \
+            "build_$ARCH" \
+            "$PWD/toolchains/toolchains" \
+            "$(nproc)" \
+            2>&1 | tee "log_$ARCH.txt"
+
+      - name: Upload log artifact
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: build-log-${{ matrix.arch }}
+          path: log_${{ matrix.arch }}.txt
+
+      - name: Package binaries
+        run: |
+          tar -C "build_$ARCH" -czf ccdb.tar.gz ccdb ccdb.debug_info
+
+      - name: Upload GeoIP build
+        uses: actions/upload-artifact@v6
+        with:
+          name: ccdb-linux-musl-${{ matrix.arch }}-MaxmindGeoIPAwareSort
+          path: ccdb.tar.gz
+          if-no-files-found: error

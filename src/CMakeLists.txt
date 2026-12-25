@@ -1,4 +1,5 @@
 cmake_minimum_required(VERSION 3.25..4.1)
+include(cmake/BuildArguments.cmake)
 project(CCDB C CXX)
 set(CCDB_VERSION "")
 if ("X${CCDB_VERSION_OVERRIDE}" STREQUAL "X")
@@ -11,6 +12,7 @@ message(STATUS "CCDB Version is ${CCDB_VERSION}")
 if(MSVC)
     set(CCDB_WINDOWS_OPENSSL ON)
     include(cmake/Windows.cmake)
+    target_compile_definitions(ccdb PRIVATE CMAKE_EXECUTABLE_BUILD_ARGUMENTS="${CCDB_BUILD_ARGUMENTS}")
     return()
 endif()
 
@@ -245,6 +247,7 @@ target_include_directories(ccdb PRIVATE ./include ${READLINE_INCLUDE_DIR} ${CMAK
 # GitHub release redirects can carry Content-Security-Policy headers above 8 KiB.
 # Keep this consistent across translation units using the header-only HTTP library.
 target_compile_definitions(ccdb PRIVATE
+        CMAKE_EXECUTABLE_BUILD_ARGUMENTS="${CCDB_BUILD_ARGUMENTS}"
         CCDB_VERSION="${CCDB_VERSION}"
         CPPHTTPLIB_OPENSSL_SUPPORT
         CPPHTTPLIB_HEADER_MAX_LENGTH=32768
