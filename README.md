@@ -45,6 +45,7 @@ CCDB depends on the following open-source libraries:
 - [GNU Tar 1.35](https://www.gnu.org/software/tar) (Embedded)
 - [XXD, from VIM <commit/24bf0b60e901b11a37d877cd5947849c18e1a602>](https://github.com/vim/vim/) (Not embedded, required by the build system)
 - [libpsl, 0.23.3](https://github.com/rockdaboot/libpsl/) (Embedded)
+- [MaxMind libmaxminddb 1.13.3](https://github.com/maxmind/libmaxminddb) (Embedded in GeoIP-enabled builds)
 - [zlib 1.3.2](https://www.zlib.net/) (Embedded)
 - [libpng 1.6.58](https://www.libpng.org/pub/png/libpng.html) (Embedded)
 - [stb_image - v2.30 - public domain image loader](http://nothings.org/stb) (Embedded)
