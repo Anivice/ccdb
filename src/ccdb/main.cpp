@@ -228,7 +228,7 @@ namespace
         try {
             return backend_communication_bridge::handshake(backend, token);
         } catch (std::exception & e) {
-            std::cerr << e.what() << std::endl;
+            utils::print<utils::is_error>(std::string_view(e.what()), '\n', utils::flush);
             return {};
         }
     }
@@ -339,7 +339,7 @@ main
 
         if (parsed.contains("help")) {
             utils::print(argv[0], " [OPTIONS [Arguments...]...]\n");
-            std::cout << PreDefinedArguments.print_help();
+            utils::print(PreDefinedArguments.print_help());
             return EXIT_SUCCESS;
         }
 
@@ -428,7 +428,7 @@ main
         if (backend.empty())
         {
             utils::print(argv[0], " [OPTIONS [Arguments...]...]\n");
-            std::cout << PreDefinedArguments.print_help();
+            utils::print(PreDefinedArguments.print_help());
             return EXIT_FAILURE;
         }
 
@@ -459,7 +459,7 @@ main
     }
     catch (std::exception &e)
     {
-        std::cerr << e.what() << std::endl;
+        utils::print<utils::is_error>(std::string_view(e.what()), '\n', utils::flush);
         return EXIT_FAILURE;
     }
 

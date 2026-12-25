@@ -158,10 +158,10 @@ void ccdb::ccdb::fork_and_execute(const std::vector<std::string> & command_vecto
             try {
                 (void)handler(ccdb_vector);
             } catch (const std::exception &e) {
-                std::cerr << e.what() << std::endl;
+                utils::print<utils::is_error>(std::string_view(e.what()), '\n', utils::flush);
                 _exit(EXIT_FAILURE);
             }
-            std::cout.flush();
+            utils::print(utils::flush);
             finished.push(1);
         });
 
@@ -713,7 +713,7 @@ void ccdb::ccdb::init()
         string_helper("Shortcut::" + kbd_shortcut_name, shortcut);
         if (!shortcut.empty()) {
 #ifdef __DEBUG__
-            std::cout << "Remapped keyboard shortcut " << kbd_shortcut_name << " to " << shortcut << std::endl;
+            utils::print("Remapped keyboard shortcut ", kbd_shortcut_name, " to ", shortcut, '\n', utils::flush);
 #endif //__DEBUG__
             keyboard_shortcut_map.emplace(kbd_shortcut_name, shortcut);
         } else {
@@ -864,13 +864,12 @@ void ccdb::ccdb::init()
         sim::color_scheme = sim::RAINBOW_DISTINCT;
     }
 
-    if (const auto pager = utils::getenv("PAGER"); is_less_available() || !pager.empty())
+    if (interactive)
     {
-        if (pager.empty()) {
-            less = color::is_no_color() ? "less" : R"(less -SR -S --rscroll='>')";
-        }
-        else {
+        if (const auto pager = utils::getenv("PAGER"); !pager.empty()) {
             less = pager;
+        } else if (is_less_available()) {
+            less = color::is_no_color() ? "less" : R"(less -SR -S --rscroll='>')";
         }
     }
 
@@ -882,10 +881,11 @@ void ccdb::ccdb::init()
         refresh_proxies();
     }
 
-    // Keep live commands in the dispatcher for aliases and pipelines, but
-    // never install a handler that can start terminal workers in one-shot mode.
-    auto live_command = [this](handler_t handler) -> handler_t {
-        if (interactive) return handler;
+    // Resolve aliases and pipelines through the same dispatcher in both modes.
+    enum class OneShot { reject, snapshot };
+    auto interactive_command = [this](handler_t handler, OneShot mode = OneShot::reject) -> handler_t {
+        if (interactive || mode == OneShot::snapshot) return handler;
+        // The command boundary prints the warning once and preserves the failure status.
         return [](const auto &) -> bool {
             throw std::runtime_error(sprint("This command requires an interactive terminal."));
         };
@@ -895,7 +895,7 @@ void ccdb::ccdb::init()
     commandMatches.reserve(128);
     commandMatches.emplace_back("quit", [](const auto &){return false;});
     commandMatches.emplace_back("exit", [](const auto &){return false;});
-    commandMatches.emplace_back(R"(nload(?: logcat)?)", live_command([this](const auto & vec) { nload(vec); return true; }));
+    commandMatches.emplace_back(R"(nload(?: logcat)?)", interactive_command([this](const auto & vec) { nload(vec); return true; }));
     commandMatches.emplace_back("reset", [](const auto &) { reset_terminal_mode_forcefully(); return true; });
     commandMatches.emplace_back("ccdbrc", [this](const auto &) { ccdbrc(); return true; });
     commandMatches.emplace_back("clearLogs", [this](const auto &) {
@@ -907,15 +907,15 @@ void ccdb::ccdb::init()
     commandMatches.emplace_back(R"(\?)", [this](const auto &) { help(); return true; });
     commandMatches.emplace_back("mapProxyChain", [this](const auto &) { map_proxy_chain(); return true; });
 
-    commandMatches.emplace_back(R"(get connections?(?: hide [\d|,-]+)?)", live_command([this](const auto &command_vector) { get_connections(command_vector); return true; }));
+    commandMatches.emplace_back(R"(get connections?(?: hide [\d|,-]+)?)", interactive_command([this](const auto &command_vector) { get_connections(command_vector); return true; }));
     commandMatches.emplace_back(R"(get latency(?: [\d]+)?)", [this](const auto &command_vector) { get_latency(command_vector); return true; });
-    commandMatches.emplace_back("get log", live_command([this](const auto &) { get_log(); return true; }));
-    commandMatches.emplace_back("get mode", [this](const auto &) { std::cout << backend_instance.get_current_mode() << std::endl; return true; });
-    commandMatches.emplace_back("get proxy", [this](const auto &) { get_proxy(); return true; });
-    commandMatches.emplace_back("get vecGroupProxy", [this](const auto &) { refresh_proxies(true); return true; });
+    commandMatches.emplace_back("get log", interactive_command([this](const auto &) { get_log(); return true; }));
+    commandMatches.emplace_back("get mode", [this](const auto &) { utils::print(backend_instance.get_current_mode(), '\n', utils::flush); return true; });
+    commandMatches.emplace_back("get proxy", interactive_command([this](const auto &) { get_proxy(); return true; }, OneShot::snapshot));
+    commandMatches.emplace_back("get vecGroupProxy", interactive_command([this](const auto &) { refresh_proxies(true); return true; }, OneShot::snapshot));
     commandMatches.emplace_back("get version", [this](const auto &)
     {
-        std::cout << backend_instance.get_version() << std::endl;
+        utils::print(backend_instance.get_version(), '\n', utils::flush);
         return true;
     });
     commandMatches.emplace_back("get filter", [this](const auto &) { get_filter(); return true; });
@@ -925,11 +925,11 @@ void ccdb::ccdb::init()
     commandMatches.emplace_back("get filter_reverse", [this](const auto &) { get_filter_reverse(); return true; });
     commandMatches.emplace_back("get sort_reverse", [this](const auto &) { get_sort_reverse(); return true; });
     commandMatches.emplace_back("get sort_by", [this](const auto &) { get_sort_by(); return true; });
-    commandMatches.emplace_back("get config", [this](const auto &) { get_config(); return true; });
+    commandMatches.emplace_back("get config", interactive_command([this](const auto &) { get_config(); return true; }, OneShot::snapshot));
     commandMatches.emplace_back(R"(get latencyHistory(?: [\d|\s]+)?)", [this](const auto &command_vector) { get_latencyHistory(command_vector); return true; });
     commandMatches.emplace_back("get logSize", [this](const auto &) { get_log_size(); return true; });
     commandMatches.emplace_back("get loglevel", [this](const auto &) { get_logLevel(); return true; });
-    commandMatches.emplace_back("get rules", [this](const auto &) { get_rules(); return true; });
+    commandMatches.emplace_back("get rules", interactive_command([this](const auto &) { get_rules(); return true; }, OneShot::snapshot));
     commandMatches.emplace_back("get providerRules", [this](const auto &) { get_providerRules(); return true; });
 
     commandMatches.emplace_back(R"(upgrade (self|geo|providerRules|(core(?: (release|alpha))?)))", [this](const auto &command_vector) {
@@ -987,7 +987,7 @@ void ccdb::ccdb::init()
         return true;
     });
 
-    commandMatches.emplace_back("restartContinuousUpdates", live_command([this](const auto &)
+    commandMatches.emplace_back("restartContinuousUpdates", interactive_command([this](const auto &)
     {
         backend_instance.stop_continuous_updates();
         backend_instance.start_continuous_updates();
@@ -1002,7 +1002,7 @@ void ccdb::ccdb::init()
         const auto usage = !interactive
             ? backend_instance.memory_sample()
             : backend_instance.current_memory_in_use_by_mihomo.load(std::memory_order_relaxed);
-        std::cout << value_to_size(usage) << std::endl;
+        utils::print(value_to_size(usage), '\n', utils::flush);
         return true;
     });
 
@@ -1011,7 +1011,7 @@ void ccdb::ccdb::init()
     {
         std::vector < char > dump;
         backend_instance.get_memory_pprof(vec.back(), dump);
-        std::cout.write(dump.data(), static_cast<std::streamsize>(dump.size()));
+        if (!dump.empty()) utils::print(std::string_view(dump.data(), dump.size()));
         constexpr char endl[] = "¶\n";
 #ifndef __WINDOWS_MSVC_BUILD__
         if (struct stat sb { };
@@ -1023,15 +1023,11 @@ void ccdb::ccdb::init()
         if (!dump.empty() && dump.back() != '\n' && _isatty(_fileno(stdout)))
 #endif //__WINDOWS_MSVC_BUILD__
         {
-            std::cout << color::color(1,1,1);
-            std::cout.write(reinterpret_cast<const char*>(&endl), sizeof(endl));
-            std::cout << color::no_color();
+            utils::print(color::color(1,1,1), std::string_view(endl, sizeof(endl)), color::no_color());
         }
-        std::cout.flush();
+        utils::print(utils::flush);
         return true;
     });
-
-
 
     std::ranges::for_each(commandMatches, [this](const auto & pair) {
         if (!commandMatchesRegexCompiled.add(pair.first, pair.second))
@@ -1141,6 +1137,5 @@ ccdb::ccdb::ccdb(const std::string &backend, const std::string &token, std::stri
 {
     init();
     watcher.watcher_clear_disable = true;
-    less.clear();
     (void)handler(cmd);
 }

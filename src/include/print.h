@@ -118,14 +118,24 @@ namespace ccdb::utils
         return oss.str();
     }
 
+    using outstream_t = std::basic_ostream<char>;
+    extern outstream_t * outstream_override;
+
     template <MessageType MsgType = is_normal, class... Args>
     requires ((StdIOMsgType<Args> || PrintableContainer<Args>) && ...)
     void print(const Args &...args)
     {
-        if constexpr (std::is_same_v<MsgType, is_error>) {
-            (_print(args, std::cerr), ...);
-        } else {
-            (_print(args, std::cout), ...);
+        if (!outstream_override)
+        {
+            if constexpr (std::is_same_v<MsgType, is_error>) {
+                (_print(args, std::cerr), ...);
+            } else {
+                (_print(args, std::cout), ...);
+            }
+        }
+        else
+        {
+            (_print(args, *outstream_override), ...);
         }
     }
 }

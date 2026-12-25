@@ -196,7 +196,7 @@ void ccdb::ccdb::set_filter(const std::vector<std::string> &command_vector)
         const std::regex r(pattern); // test if it actually works
         filter_patterns[index_num] = clean_filer(pattern);
     } catch (std::exception &e) {
-        std::cerr << e.what() << std::endl;
+        utils::print<utils::is_error>(std::string_view(e.what()), '\n', utils::flush);
     }
 }
 
@@ -225,7 +225,7 @@ void ccdb::ccdb::set_log_size(const std::vector<std::string> &command_vector)
         if (const auto size = convertToNumber<int>(command_vector[2]); size > 0) max_log_size = size;
         else print("Invalid size\n");
     } catch (std::exception & e) {
-        std::cerr << e.what() << std::endl;
+        utils::print<utils::is_error>(std::string_view(e.what()), '\n', utils::flush);
     }
 }
 
@@ -382,9 +382,9 @@ void ccdb::ccdb::storage(const std::vector<std::string> & cmd)
 #ifdef __WINDOWS_MSVC_BUILD__
             (void)_setmode(_fileno(stdout), _O_BINARY);
 #endif
-            std::cout.write(data.data(), static_cast<std::streamsize>(data.size()));
+            utils::print(data);
 #ifdef __WINDOWS_MSVC_BUILD__
-            std::cout.flush();
+            utils::print(utils::flush);
             (void)_setmode(_fileno(stdout), _O_TEXT);
 #endif
             return;

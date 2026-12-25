@@ -1,5 +1,6 @@
 #include "ccdb.h"
 #include "args.h"
+#include "print.h"
 #include "Readline.h"
 #include "LICENSE.h"
 #include "windows_platform.h"
@@ -49,7 +50,7 @@ int main(int argc, char** argv)
         }
         if (backend.empty()) throw std::invalid_argument("Specify the Mihomo controller with --url.");
         backend_communication_bridge::handshake(backend, token);
-        if (!quiet) std::cerr << "CCDB " CCDB_VERSION " connected to " << backend << '\n';
+        if (!quiet) utils::print<utils::is_error>("CCDB " CCDB_VERSION " connected to ", backend, '\n');
         if (execute) {
             ccdb::ccdb app(backend, token, latency_url, utils::split_via_history(command));
         } else {
@@ -57,7 +58,7 @@ int main(int argc, char** argv)
         }
         return 0;
     } catch (const std::exception& e) {
-        std::cerr << e.what() << '\n';
+        ccdb::utils::print<ccdb::utils::is_error>(std::string_view(e.what()), '\n', ccdb::utils::flush);
         return 1;
     }
 }

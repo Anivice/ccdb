@@ -4,6 +4,7 @@
 #include <fstream>
 #include "Readline.h"
 #include "utils.h"
+#include "print.h"
 #include <windows.h>
 #include <algorithm>
 #include <stdexcept>
@@ -233,6 +234,7 @@ namespace ccdb::windows
 }
 
 namespace ccdb::utils {
+    outstream_t * outstream_override = nullptr;
     std::string get_text(const std::string& text) { return text; }
     bool is_less_available() { return false; }
     ssize_t cur_mem_size() {

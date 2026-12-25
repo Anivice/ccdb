@@ -230,7 +230,7 @@ void ccdb::ccdb::get_latency(const std::vector<std::string>& command_vector)
     }
 
     const auto str = simple_print_table_to_std_string(titles_lat, table_vals);
-    std::cout << "\n" << str << std::endl;
+    utils::print("\n", str, '\n', utils::flush);
 }
 
 void ccdb::ccdb::get_proxy()
@@ -282,8 +282,7 @@ void ccdb::ccdb::get_proxy()
         });
     });
 
-    if (less.empty()) simple_print_table(table_titles, table_vals);
-    else simple_print_table_w_pager(table_titles, table_vals);
+    simple_print_table_w_pager(table_titles, table_vals);
 }
 
 void ccdb::ccdb::get_providerRules()
@@ -546,7 +545,7 @@ void ccdb::ccdb::get_latencyHistory(std::vector<std::string> command_vector)
             }
             catch (const std::exception & e)
             {
-                std::cerr << e.what() << std::endl;
+                utils::print<utils::is_error>(std::string_view(e.what()), '\n', utils::flush);
                 return;
             }
         }
@@ -628,8 +627,7 @@ backend_communication_bridge::latency_history ccdb::ccdb::refresh_proxies(bool s
     std::ranges::for_each(index_to_name_group_name, add_pair);
 
     if (show_vgroups) {
-        if (less.empty()) simple_print_table(table_titles, table_vals);
-        else simple_print_table_w_pager(table_titles, table_vals);
+        simple_print_table_w_pager(table_titles, table_vals);
     }
     return metadata;
 }
@@ -637,7 +635,7 @@ backend_communication_bridge::latency_history ccdb::ccdb::refresh_proxies(bool s
 void ccdb::ccdb::get_filter()
 {
     std::ranges::for_each(filter_patterns, [](const std::pair <uint64_t, std::string> & pattern) {
-        std::cout << std::setw(2) << std::setfill('0') << pattern.first << ": " << "`" << pattern.second << "`" << std::endl;
+        utils::print(std::setw(2), std::setfill('0'), pattern.first, ": `", pattern.second, '`', '\n', utils::flush);
     });
 }
 
@@ -684,7 +682,7 @@ void ccdb::ccdb::get_subinfo()
                                             ball.expire_unix_timestamp = json["expire_unix_timestamp"];
                                         } catch (std::exception & e)
                                         {
-                                            std::cerr << e.what() << std::endl;
+                                            utils::print<utils::is_error>(std::string_view(e.what()), '\n', utils::flush);
                                         }
                                     }
                                     return ball;
@@ -763,13 +761,13 @@ void ccdb::ccdb::get_subinfo()
                 const int G = static_cast<int>(5 * std::pow(1 - percentage, 2));
                 const int B = static_cast<int>(5 * std::pow(1 - percentage, 2));
 
-                std::cout << color::color(R,G,B,0,0,0)
-                    << std::string((col_ptr >= percentage_lit.length() ? left : col_ptr), '#')
-                    << (col_ptr >= percentage_lit.length() ? percentage_lit : "")
-                    << std::string((col_ptr >= percentage_lit.length() ? right : 0), '#')
-                    << color::color(2,2,2,0,0,0)
-                    << std::string(std::max(get_col_size() - static_cast<int>(col_ptr), (int)0), '#')
-                    << color::no_color() << std::endl;
+                utils::print(color::color(R,G,B,0,0,0),
+                    std::string((col_ptr >= percentage_lit.length() ? left : col_ptr), '#'),
+                    (col_ptr >= percentage_lit.length() ? percentage_lit : ""),
+                    std::string((col_ptr >= percentage_lit.length() ? right : 0), '#'),
+                    color::color(2,2,2,0,0,0),
+                    std::string(std::max(get_col_size() - static_cast<int>(col_ptr), (int)0), '#'),
+                    color::no_color(), '\n', utils::flush);
             } catch (const std::exception &e) {
                 throw std::runtime_error(sprint("Failed to pull info: ", e.what()));
             }
@@ -877,12 +875,12 @@ void ccdb::ccdb::map_proxy_chain()
     });
 
     const auto str = simple_print_table_to_std_string(title, table);
-    std::cout << str << std::endl;
+    utils::print(str, '\n', utils::flush);
 }
 
 void ccdb::ccdb::ccdbrc()
 {
     static const std::string ccdbrc = ccdb_utils_unpack_string(::ccdbrc);
     // pager(ccdbrc);
-    std::cout << ccdbrc << std::endl;
+    utils::print(ccdbrc, '\n', utils::flush);
 }

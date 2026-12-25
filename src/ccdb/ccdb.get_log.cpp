@@ -245,5 +245,5 @@ void ccdb::ccdb::get_log()
 
 void ccdb::ccdb::get_logLevel() const
 {
-    std::cout << backend_instance.log_level() << std::endl;
+    utils::print(backend_instance.log_level(), '\n', utils::flush);
 }

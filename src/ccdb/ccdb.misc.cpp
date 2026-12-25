@@ -58,7 +58,7 @@ void ccdb::ccdb::pager(const std::string &str, const bool override_less_check, b
         use_pager = true;
     }
 
-    if (interactive && use_pager)
+    if (interactive && use_pager && !less.empty())
     {
         if (const auto [fd_stdout, fd_stderr, exit_status]
                     = exec_command("/bin/sh", str, "-c", less);
@@ -67,14 +67,14 @@ void ccdb::ccdb::pager(const std::string &str, const bool override_less_check, b
             inferior_less(str);
         }
     } else {
-        std::cout << str << std::flush;
+        utils::print(str, utils::flush);
     }
 }
 #else
 void ccdb::ccdb::pager(const std::string &str, const bool, bool)
 {
     if (interactive) inferior_less(str);
-    else std::cout << str << std::flush;
+    else utils::print(str, utils::flush);
 }
 #endif //__WINDOWS_MSVC_BUILD__
 
@@ -114,7 +114,7 @@ bool ccdb::ccdb::is_connection_valid(const backend_communication_bridge::connect
         if (reverse_filter_list) return result;
         return !result;
     } catch(const std::exception& e) {
-        std::cerr << e.what() << std::endl;
+        utils::print<utils::is_error>(std::string_view(e.what()), '\n', utils::flush);
         return true; // pattern failed, show the result
     }
 }
@@ -154,12 +154,12 @@ void ccdb::ccdb::help()
     std::stringstream oss;
     oss << static_cast<std::string>(version_string) << str << g_help_additional << std::endl;
     // pager(oss.str());
-    std::cout << oss.str() << std::flush;
+    utils::print(oss.str(), utils::flush);
 }
 #else
 void ccdb::ccdb::help()
 {
-    std::cout << Readline::command_template_tree.get_help() << std::endl;
+    utils::print(Readline::command_template_tree.get_help(), '\n', utils::flush);
 }
 #endif //__WINDOWS_MSVC_BUILD__
 

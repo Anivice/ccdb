@@ -25,6 +25,11 @@ class Handler(BaseHTTPRequestHandler):
             return
         responses = {
             "/": {"hello": "controller"},
+            "/configs": {"mode": "rule"},
+            "/proxies": {"proxies": {
+                "Group": {"name": "Group", "all": ["Endpoint"], "now": "Endpoint"},
+                "Endpoint": {"name": "Endpoint", "type": "Direct", "udp": True, "extra": {}},
+            }},
             "/rules": {"rules": [{"index": 0, "type": "DOMAIN", "payload": "example.test",
                                   "proxy": "DIRECT", "extra": {"disabled": False, "hitCount": 1, "missCount": 2}}]},
             "/providers/rules": {"providers": {"local-test": {"updatedAt": "today"}}},
@@ -48,7 +53,7 @@ PAYLOAD = b"binary\x00data\xff"
 
 def check(build, home, server):
     origin = f"http://127.0.0.1:{server.server_port}"
-    env = dict(os.environ, HOME=home, TERM="xterm-256color", PAGER="cat")
+    env = dict(os.environ, HOME=home, TERM="xterm-256color", PAGER='touch "$HOME/pager-called"; cat')
     env.pop("http_proxy", None)
     cli = [build / "ccdb", "-Q", "--token", "test-token"]
 
@@ -85,8 +90,13 @@ def check(build, home, server):
     run("storage store blob", "PUT", "/storage/blob", {"data": base64.b64encode(PAYLOAD).decode()}, PAYLOAD)
     assert run("storage retrieve blob", "GET", "/storage/blob") == PAYLOAD
     run("storage delete blob", "DELETE", "/storage/blob")
+    assert json.loads(run("get config", "GET", "/configs")) == {"mode": "rule"}
+    for command in ("get proxy", "get vecGroupProxy"):
+        assert b"Endpoint" in run(command, "GET", "/proxies")
     assert b"example.test" in run("get rules", "GET", "/rules")
     assert b"local-test" in run("get providerRules", "GET", "/providers/rules")
+
+    assert not (Path(home) / "pager-called").exists()
 
     server.requests.clear()
     output = subprocess.check_output(cli + ["--subinfo", "--subinfo_url", origin + "/sub",

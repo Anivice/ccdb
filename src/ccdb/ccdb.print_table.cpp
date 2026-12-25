@@ -476,18 +476,19 @@ std::string ccdb::table_detail::table_frame_formatter_t::format(std::string_view
 void ccdb::ccdb::simple_print_table(std::vector<std::string> const &table_titles,
     std::vector<std::vector<std::string>> const &table_values)
 {
+    const auto text = simple_print_table_to_std_string(table_titles, table_values);
 #ifdef __WINDOWS_MSVC_BUILD__
-    windows::terminal_write(simple_print_table_to_std_string(table_titles, table_values) + "\n");
-#else //__WINDOWS_MSVC_BUILD__
-    std::cout << simple_print_table_to_std_string(table_titles, table_values) << std::endl;
-#endif //__WINDOWS_MSVC_BUILD__
+    if (interactive) {
+        windows::terminal_write(text + "\n");
+        return;
+    }
+#endif
+    utils::print(text, '\n', utils::flush);
 }
 
 void ccdb::ccdb::simple_print_table_to_ostream(std::vector<std::string> const &table_titles,
     std::vector<std::vector<std::string>> const &table_values, std::ostream &out_stream)
 {
-    const auto less_bak = less;
-    less.clear();
     std::vector < bool > hide;
     std::vector < int > alignment;
     print_table(table_titles, table_values, {
@@ -499,7 +500,6 @@ void ccdb::ccdb::simple_print_table_to_ostream(std::vector<std::string> const &t
         .terminal_height = 20,
         .terminal_width = 20
     });
-    less = less_bak;
 }
 
 std::string ccdb::ccdb::simple_print_table_to_std_string(
@@ -515,12 +515,15 @@ void ccdb::ccdb::simple_print_table_w_pager(
     std::vector<std::string> const &table_titles,
     std::vector<std::vector<std::string>> const &table_values)
 {
+    if (!interactive || less.empty()) {
+        simple_print_table(table_titles, table_values);
+        return;
+    }
     std::vector < bool > hide;
     std::vector < int > alignment;
     print_table(table_titles, table_values, {
         .hidden_columns = {hide.begin(), hide.end()},
-        .output_mode = less.empty() ? print_table_context_t::output_mode_t::unpaged_table
-                                  : print_table_context_t::output_mode_t::full_table,
+        .output_mode = print_table_context_t::output_mode_t::full_table,
         .search_pattern = "",
         .column_alignment = {alignment.begin(), alignment.end()},
         .terminal_height = 20,
