@@ -8,7 +8,7 @@ on:
     branches: [main]
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build-and-test:
@@ -67,3 +67,9 @@ jobs:
           name: ccdb-linux-x86_64-MaxmindGeoIPAwareSort
           path: ccdb.tar.gz
           if-no-files-found: error
+
+      - name: Publish GeoIP self-upgrade assets
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: bash src/script/publish-geoip-upgrade.sh ccdb.NightlyBuild build/ccdb build/libccdb.so

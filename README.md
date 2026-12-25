@@ -299,29 +299,6 @@ Here we dumped backend heap file to `/tmp/heap`.
 
 ## How to Build
 
-### Optional GeoIP sorting
-
-GeoIP sorting is available on Linux and defaults to off. Enable it to embed `src/resources/GeoLite2-City.mmdb`.
-Pass `-DCCDB_GEOIP_FILE=/path/to/GeoLite2-City.mmdb` to select a different
-database at build time.
-
-```sh
-cmake -S src -B build -DCCDB_WITH_GEOIP_AWARE_IP_SORTING=True
-```
-
-The build embeds the database in CCDB. Lookups run locally using the vendored
-libmaxminddb reader. To replace the embedded data without rebuilding, set
-`CCDB_GEOIP_DB` to a City MMDB path before starting CCDB. An unset or empty
-value selects the embedded database. An unreadable or invalid override disables
-location lookups for that run.
-
-Connection hosts sort by domain as before, followed by IPv4 networks (/24),
-IPv6 networks (/64), then other text. Within each network the order is English
-city name, English country name, numeric address, numeric port, then original
-text. Unknown names sort as empty strings. If the database cannot be opened,
-sorting still groups addresses by network and orders them numerically.
-Use brackets for IPv6 addresses with ports, such as `[2001:db8::1]:443`.
-
 ### Linux
 
 #### Requirements

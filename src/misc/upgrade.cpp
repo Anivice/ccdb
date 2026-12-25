@@ -423,7 +423,11 @@ namespace ccdb
 #endif //__WINDOWS_MSVC_BUILD__
 
         if (!remote_url_prefix) throw std::runtime_error("ENOSYS");
-        const auto url_dest = remote_url_prefix + hash.substr(0, 8) + "/" + dest_name;
+        std::string url_dest = remote_url_prefix;
+#if defined(CCDB_WITH_GEOIP_AWARE_IP_SORTING) && !defined(__WINDOWS_MSVC_BUILD__)
+        url_dest += "MaxmindGeoIPAwareSort.";
+#endif
+        url_dest += hash.substr(0, 8) + "/" + dest_name;
         try {
             http::response res = get_from_url(url_dest, {}, timeout, true);
 
