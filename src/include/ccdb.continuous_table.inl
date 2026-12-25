@@ -6,8 +6,7 @@ template <typename ContainerType, typename ConstantIteratorType, typename ScopeT
           class TitlesFn, class ValuesFn, class FocusFn, class MatchFn>
 requires (std::is_same_v<ScopeType, std::pair<ConstantIteratorType, ConstantIteratorType>> && Iterator<ConstantIteratorType>)
 void ccdb::continuous_table(const int banner, const std::vector<bool>& do_col_hide,
-        const std::vector<int>& alignment, const CommandType<ContainerType, ScopeType>& CommandMap,
-        const CommandAutoCompleteType & CommandAutoComplete,
+        const std::vector<int>& alignment,
         const ContentFn & ReturnContent,
         const BannerFn & GenerateBanner,
         const HashFn & HashContent,
@@ -63,7 +62,6 @@ void ccdb::continuous_table(const int banner, const std::vector<bool>& do_col_hi
         }
     };
 
-    for (const auto & name : CommandMap | std::views::keys) state.command_names.emplace_back(name);
     const auto get_frame = [&] { return continuous_table_state_t::external_banner(banner_command); };
     int start_line = 5 + banner;
     if (!banner_command.empty())
@@ -306,7 +304,7 @@ void ccdb::continuous_table(const int banner, const std::vector<bool>& do_col_hi
                     {
                         focused_container = &RememberFocus(&*it);
                         focused_index = std::distance(content_on_cur_page.first, it) + 1;
-                        focus_line = focused_index + start_line;
+                        focus_line = static_cast<int>(focused_index) + start_line;
                     }
                 }
 
@@ -377,9 +375,9 @@ void ccdb::continuous_table(const int banner, const std::vector<bool>& do_col_hi
             {
                 /// is a command
                 if (auto command_input = utf8::utf32to8(search_content_buffer.get());
-                    !CommandMap.empty() && !command_input.empty() && command_input.front() == ':')
+                    !command_input.empty() && command_input.front() == ':')
                 {
-                    state.complete_command(std::move(command_input), CommandAutoComplete,
+                    state.complete_command(std::move(command_input), auto_completion,
                                            tab_suggestion_requested, cursor_position, search_content_buffer);
                 }
 
@@ -400,18 +398,8 @@ void ccdb::continuous_table(const int banner, const std::vector<bool>& do_col_hi
                     if (!input_buffer_content.empty() && input_buffer_content.front() == ':')
                     {
                         input_buffer_content.erase(input_buffer_content.begin());
-                        if (const auto & vec = state.parse_command(input_buffer_content); !vec.empty())
-                        {
-                            if (const auto cmd = CommandMap.find(vec.front());cmd != CommandMap.end())
-                            {
-                                if (const auto msg = cmd->second(content, vec, &compliment_data); !msg.empty()) {
-                                    show_info(msg, "INFO");
-                                }
-                                command_executed = true;
-                            } else {
-                                show_info(sprint("Unknown command"), "ERROR");
-                            }
-                        }
+                        execute_table_command(input_buffer_content, state);
+                        command_executed = true;
                     }
                     else
                     {

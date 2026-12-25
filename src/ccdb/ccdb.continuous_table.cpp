@@ -21,73 +21,12 @@
 #include "json.hpp"
 #include <algorithm>
 #include "ccdb.h"
-
-int ccdb::ccdb::arg_index(const std::string &buffer, const int cursor_position)
-{
-    const std::size_t cursor = static_cast<std::size_t>(
-        std::clamp(cursor_position, 0, static_cast<int>(buffer.size()))
-    );
-
-    int arg = 0;
-
-    bool in_single_quote = false;
-    bool in_double_quote = false;
-    bool escaped = false;
-    bool in_argument = false;
-
-    for (std::size_t i = 0; i < cursor; ++i)
-    {
-        const auto uc = static_cast<unsigned char>(buffer[i]);
-        const char c = static_cast<char>(uc);
-
-        if (escaped)
-        {
-            escaped = false;
-            in_argument = true;
-            continue;
-        }
-
-        if (c == '\\' && !in_single_quote)
-        {
-            escaped = true;
-            in_argument = true;
-            continue;
-        }
-
-        if (c == '\'' && !in_double_quote)
-        {
-            in_single_quote = !in_single_quote;
-            in_argument = true;
-            continue;
-        }
-
-        if (c == '"' && !in_single_quote)
-        {
-            in_double_quote = !in_double_quote;
-            in_argument = true;
-            continue;
-        }
-
-        if (!in_single_quote &&
-            !in_double_quote &&
-            std::isspace(uc))
-        {
-            if (in_argument)
-            {
-                ++arg;
-                in_argument = false;
-            }
-
-            continue;
-        }
-
-        in_argument = true;
-    }
-
-    return arg;
-}
+#include "print.h"
+#include "Readline.h"
 
 using namespace ccdb::utils;
+
+static constexpr int suggestion_timeout_ms = 60000;
 
 void ccdb::ccdb::continuous_table_state_t::show_info(const std::string_view msg, const std::string_view level, const int timeout)
 {
@@ -99,9 +38,7 @@ void ccdb::ccdb::continuous_table_state_t::show_info(const std::string_view msg,
 
 void ccdb::ccdb::continuous_table_state_t::clear_completion()
 {
-    const auto first_non_suggestion = std::find_if(notices.begin(), notices.end(),
-        [](const auto & line) { return line.timeout <= 0; });
-    notices.erase(notices.begin(), first_non_suggestion);
+    if (!notices.empty() && notices.front().timeout == suggestion_timeout_ms) notices.erase(notices.begin());
     suggestions.clear();
     base_args.clear();
     arg = -1;
@@ -110,10 +47,42 @@ void ccdb::ccdb::continuous_table_state_t::clear_completion()
     suggestion = -1;
 }
 
-const std::vector<std::string> & ccdb::ccdb::continuous_table_state_t::parse_command(const String & command)
+void ccdb::ccdb::execute_table_command(const String & command, continuous_table_state_t & state)
 {
-    base_args = split_via_history(command);
-    return base_args;
+    std::ostringstream output, errors;
+    {
+        struct CommandScope {
+            ccdb & host;
+            bool was_interactive = std::exchange(host.interactive, false);
+            bool was_table = std::exchange(host.in_table_command, true);
+            outstream_t * previous_output = outstream_override_stdout;
+            outstream_t * previous_errors = outstream_override_stderr;
+
+            ~CommandScope() {
+                outstream_override_stdout = previous_output;
+                outstream_override_stderr = previous_errors;
+                host.interactive = was_interactive;
+                host.in_table_command = was_table;
+            }
+        } scope{*this};
+        outstream_override_stdout = &output;
+        outstream_override_stderr = &errors;
+        try {
+            (void)handler(split_via_history(command, " \t\n|>"));
+        } catch (const std::exception & e) {
+            print<is_error>(std::string_view(e.what()), '\n');
+        }
+    }
+
+    const auto notify = [&](std::string text, std::string_view level) {
+        if (text.empty()) return;
+        if (!utf8::is_valid(text.begin(), text.end()) || text.find('\0') != String::npos)
+            text = sprint("Binary output (", text.size(), " bytes)");
+        else if (text.back() == '\n') text.pop_back();
+        state.show_info(text, level);
+    };
+    notify(std::move(output).str(), "INFO");
+    notify(std::move(errors).str(), "ERROR");
 }
 
 void ccdb::ccdb::continuous_table_state_t::set_active_focus(std::string_view next_focused_id)
@@ -139,7 +108,7 @@ void ccdb::ccdb::continuous_table_state_t::set_active_focus(std::string_view nex
 }
 
 void ccdb::ccdb::continuous_table_state_t::complete_command(String command_input,
-    const CommandAutoCompleteType & CommandAutoComplete, std::atomic_int & tab_suggestion_requested,
+    const decltype(auto_completion) & generate, std::atomic_int & tab_suggestion_requested,
     std::atomic_int & cursor_position, ccdb_atomic_t<std::u32string> & search_content_buffer)
 {
     const int tab_request = tab_suggestion_requested.exchange(0);
@@ -151,25 +120,25 @@ void ccdb::ccdb::continuous_table_state_t::complete_command(String command_input
         || previous_cursor != current_cursor;
     if (new_cycle)
     {
-        base_args = split_via_history(command_input);
+        base_args = split_via_history(command_input, " \t\n>|");
         // Convert the UTF-32 cursor (including ':') to a command byte offset.
         const auto command_u32 = search_content_buffer.get();
         const int cursor_u32 = std::clamp(current_cursor, 1, static_cast<int>(command_u32.size()));
         const auto cursor_bytes = utf8::utf32to8(command_u32.substr(1, cursor_u32 - 1)).size();
-        arg = std::clamp(arg_index(command_input, static_cast<int>(cursor_bytes)),
+        arg = std::clamp(Readline::argument_index(command_input.c_str(), static_cast<int>(cursor_bytes)) - 1,
                          0, static_cast<int>(base_args.size()));
         const std::string_view prefix = static_cast<std::size_t>(arg) < base_args.size()
                                 ? std::string_view(base_args[arg]) : std::string_view{};
-        suggestions.clear();
         suggestion = 0;
-        const auto collect = [&](const auto & candidates) {
-            for (const auto & candidate : candidates)
-                if (std::string_view(candidate).starts_with(prefix)) suggestions.emplace_back(candidate);
-        };
-        if (arg == 0) collect(command_names);
-        else if (const auto it = CommandAutoComplete.find(base_args.front());
-                 it != CommandAutoComplete.end() && static_cast<std::size_t>(arg) <= it->second.size())
-            collect(it->second[arg - 1]);
+        suggestions.clear();
+        if (base_args.empty() || (base_args.front() != "$" &&
+            std::ranges::none_of(base_args, [](const auto & token) { return token == "|"; })))
+        {
+            suggestions = Readline::completion_candidates(base_args, arg, generate);
+            std::erase_if(suggestions, [&](const String & candidate) {
+                return candidate == "$" || candidate == "|" || !candidate.starts_with(prefix);
+            });
+        }
         previous_command = command_input;
         previous_cursor = current_cursor;
     }
@@ -197,14 +166,15 @@ void ccdb::ccdb::continuous_table_state_t::complete_command(String command_input
         return;
     }
 
-    notices.clear();
+    if (!notices.empty() && notices.front().timeout == suggestion_timeout_ms) notices.erase(notices.begin());
     String suggestion_text;
     for (std::size_t i = 0; i < suggestions.size(); ++i)
     {
         suggestion_text += suggestions[(suggestion + i) % suggestions.size()];
         suggestion_text += ' ';
     }
-    show_info(sprint("(Tab suggestion: ") + suggestion_text + ")", "INFO", 60000);
+    show_info(sprint("(Tab suggestion: ") + suggestion_text + ")", "INFO", suggestion_timeout_ms);
+    std::rotate(notices.begin(), notices.end() - 1, notices.end());
     suggestion = (suggestion + 1) % static_cast<int>(suggestions.size());
 }
 

@@ -158,6 +158,9 @@ namespace Readline
     using SpecialArgumentCandidates = std::function<std::vector<std::string>
         (const std::vector<std::string> & args, const std::string &, int index)>;
     extern SpecialArgumentCandidates SpecialArgumentCandidatesGenerator;
+    int argument_index(const char * buffer, int start);
+    std::vector<std::string> completion_candidates(const std::vector<std::string> & args,
+        int index, const SpecialArgumentCandidates & generate);
 
     template < typename F> concept SpecialArgumentCandidatePointer = requires(F f,
         const std::vector<std::string> & args, const std::string &type, const int index)

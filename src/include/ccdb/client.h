@@ -156,7 +156,8 @@ namespace ccdb
         using handler_t = std::function<bool(const std::vector<std::string> &)>;
         RegexDispatcher<handler_t> commandMatchesRegexCompiled;
 
-        const bool interactive = true;
+        bool interactive = true;
+        bool in_table_command = false;
         std::atomic_bool reverse_mouse;
         std::string banner_command;
 
@@ -236,7 +237,6 @@ namespace ccdb
         /// get vector proxy group endpoints
         [[nodiscard]] std::vector<std::string> get_vendpoints(const std::string & group);
 
-        static int arg_index(const std::string &buffer, int cursor_position);
 
         enum message_type_t { NORMAL = 0, FOCUSED_ON_NON_PRESENCE, KILL };
         enum search_move_t : int { IDLE_STATE = -1, SEARCH_MOVE_UP = 1, SEARCH_MOVE_DOWN = 2 };
@@ -357,7 +357,6 @@ namespace ccdb
 
         const std::string history_file_loc = utils::getenv("HOME") + "/.cache/ccdb/ccdb_history";
 
-        using CommandVectorType = const std::vector<std::string> &;
         struct session_compliment_data_t
         {
             std::atomic_int * leading_spaces_;
@@ -368,10 +367,6 @@ namespace ccdb
             bool skip_frame;
             std::function<void(std::string_view, std::string_view)> show_info;
         };
-        template < typename ContainerType, typename ScopeType >
-        using CommandType = tsl::hopscotch_map < std::string, std::function<std::string(const ScopeType &,
-            CommandVectorType, const session_compliment_data_t *)>>;
-        using CommandAutoCompleteType = tsl::hopscotch_map < std::string, std::vector<std::vector<std::string>>>;
         using SearchMatches = std::vector<std::pair<std::string_view, bool>>;
 
         struct continuous_table_state_t {
@@ -387,8 +382,7 @@ namespace ccdb
             std::vector<String> base_args;
             int arg = -1;
             int suggestion = -1;
-            std::vector<std::string_view> suggestions;
-            std::vector<std::string_view> command_names;
+            std::vector<String> suggestions;
             const String focus_color = "\033[07m";
             const String selected_color = color::color(5,5,0);
             std::map<HashType, String> focused_ids;
@@ -397,14 +391,14 @@ namespace ccdb
             std::vector<std::string_view> focus_lines;
             void show_info(std::string_view, std::string_view, int timeout = -1);
             void clear_completion();
-            const std::vector<String> & parse_command(const String &);
             [[nodiscard]] bool notice_expired() const;
             print_table_context_t::notification_t notification();
             void set_active_focus(std::string_view);
-            void complete_command(String, const CommandAutoCompleteType &,
+            void complete_command(String, const decltype(auto_completion) &,
                                   std::atomic_int &, std::atomic_int &, ccdb_atomic_t<std::u32string> &);
             static std::pair<int, String> external_banner(const String &);
         };
+        void execute_table_command(const String &, continuous_table_state_t &);
         // Range callbacks return references/views into callback-owned storage valid
         // until rendering completes. RememberFocus owns any snapshot needed after
         // ReturnContent invalidates its previous range; nullptr requests the initial
@@ -415,7 +409,6 @@ namespace ccdb
         requires (std::is_same_v<ScopeType, std::pair<ConstantIteratorType, ConstantIteratorType>> && Iterator<ConstantIteratorType>)
         void continuous_table(int banner, const std::vector < bool > & do_col_hide,
             const std::vector<int> & alignment,
-            const CommandType < ContainerType, ScopeType > & CommandMap, const CommandAutoCompleteType & CommandAutoComplete,
             const ContentFn & ReturnContent,
             const BannerFn & GenerateBanner,
             const HashFn & HashContent,

@@ -82,7 +82,7 @@ void ccdb::ccdb::get_log()
     continuous_table < log_frame_t, ConstItrType, ScopeType >
     (
         0,
-        do_col_hide, {2, 2, 0}, {}, {},
+        do_col_hide, {2, 2, 0},
         [&](const session_compliment_data_t * data)->ScopeType
         {
 

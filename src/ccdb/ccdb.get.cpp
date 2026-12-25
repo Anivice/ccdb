@@ -131,7 +131,7 @@ std::vector<std::string> ccdb::ccdb::get_vendpoints(const std::string & group)
 
 void ccdb::ccdb::get_latency(const std::vector<std::string>& command_vector)
 {
-    utils::print<is_error>("Testing latency with the url ", latency_url,  " ...\n");
+    utils::print("Testing latency with the url ", latency_url,  " ...\n");
     refresh_proxies();
     std::vector < std::pair<std::string, int >> list_unordered;
 

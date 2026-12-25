@@ -274,6 +274,7 @@ void ccdb::ccdb::fork_and_execute(const std::vector<std::string> & command_vecto
 
         if (status.exit_status == 0)
         {
+            if (in_table_command) print<is_error>(status.fd_stderr);
             if (mode == 1) {
                 exec_command("/bin/sh", status.fd_stdout, "-c", command_ss.str());
             } else {
@@ -327,6 +328,12 @@ bool ::ccdb::ccdb::commandProcessor(const std::vector<std::string> & command_vec
             command_vector = replacement;
         }
 
+        // Check the expanded command so aliases cannot bypass the table restriction.
+        if (command_vector.empty()) return true;
+        if (in_table_command && (command_vector.front() == "$" ||
+            std::ranges::any_of(command_vector, [](const auto & token) { return token == "|"; })))
+            throw std::runtime_error(sprint("Shell commands and pipes are disabled in table views."));
+
 #ifndef __WINDOWS_MSVC_BUILD__
         if (command_vector.front() == "$" && command_vector.size() >= 2)
         {
@@ -354,6 +361,11 @@ bool ::ccdb::ccdb::commandProcessor(const std::vector<std::string> & command_vec
         }
 
 #endif //__WINDOWS_MSVC_BUILD__
+        // The table input watcher owns stdin and the terminal throughout this call.
+        if (in_table_command && (command_vector.front() == "apply" || command_vector.front() == "reset"
+            || (command_vector.size() > 1 && command_vector.front() == "storage" && command_vector[1] == "store")))
+            throw std::runtime_error(sprint("This command requires exclusive terminal access."));
+
         // format command
         std::stringstream command_ss;
         for (const auto & command : command_vector) command_ss << command << " ";
@@ -884,9 +896,9 @@ void ccdb::ccdb::init()
     // Resolve aliases and pipelines through the same dispatcher in both modes.
     enum class OneShot { reject, snapshot };
     auto interactive_command = [this](handler_t handler, OneShot mode = OneShot::reject) -> handler_t {
-        if (interactive || mode == OneShot::snapshot) return handler;
-        // The command boundary prints the warning once and preserves the failure status.
-        return [](const auto &) -> bool {
+        if (mode == OneShot::snapshot) return handler;
+        return [this, run = std::move(handler)](const auto & args) {
+            if (interactive) return run(args);
             throw std::runtime_error(sprint("This command requires an interactive terminal."));
         };
     };

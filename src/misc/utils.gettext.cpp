@@ -192,6 +192,3 @@ std::string ccdb::utils::get_text(const std::string &text)
 }
 
 #endif //__WINDOWS_MSVC_BUILD__
-
-ccdb::utils::outstream_t * ccdb::utils::outstream_override = nullptr;
-

@@ -32,13 +32,11 @@ void ccdb::ccdb::get_rules()
 {
     try
     {
-        bool hide_disabled_rules = false;
         const std::string disabled_rule_color = color::color24(128,128,128,32,32,32);
         auto refresh_rules = [&](std::vector<std::vector<std::string>> & table_vals,
             OverrideColorType & line_color_overrides)
         {
             for (const auto &rule : backend_instance.get_rules()) {
-                if (rule.disabled && hide_disabled_rules) continue;
                 if (rule.disabled) line_color_overrides.emplace(rule.index, disabled_rule_color);
                 table_vals.push_back({std::to_string(rule.index), rule.type, rule.payload, rule.proxy,
                     rule.disabled ? "Disabled" : "Enabled", std::to_string(rule.hits), std::to_string(rule.misses)});
@@ -63,57 +61,12 @@ void ccdb::ccdb::get_rules()
         using frame_t = std::vector<std::string>;
         using const_iterator = std::vector<frame_t>::const_iterator;
         using ScopeType = std::pair<const_iterator /* begin */, const_iterator /* end */>;
-        using ArgsCopyScope = const ScopeType &;
 
         frame_t focused_snapshot;
         continuous_table < frame_t, const_iterator, ScopeType >
         (
             0,
-            {}, {2, 2, 2, 2, 2, 2, 2}, {
-                {
-                    "disableAllMissedRules",
-                        [&](ArgsCopyScope, CommandVectorType, const session_compliment_data_t *)->std::string
-                        {
-                            tsl::hopscotch_map<int, bool> enabled;
-                            for (const auto & rule : table_vals)
-                            {
-                                if (const auto hit = convertToNumber<int>(rule[5]);
-                                    hit == 0)
-                                {
-                                    enabled.emplace(convertToNumber<int>(rule.front()), false);
-                                }
-                            }
-
-                            backend_instance.set_rule_enabled(enabled);
-                            now = std::chrono::steady_clock::now() - std::chrono::seconds(10);
-                            return {};
-                        },
-                },
-                {
-                    "enableAllRules",
-                        [&](ArgsCopyScope, CommandVectorType, const session_compliment_data_t *)->std::string
-                        {
-                            tsl::hopscotch_map<int, bool> enabled;
-                            for (const auto & rule : line_color_overrides | std::views::keys)
-                            {
-                                enabled.emplace(rule, true);
-                            }
-
-                            backend_instance.set_rule_enabled(enabled);
-                            now = std::chrono::steady_clock::now() - std::chrono::seconds(10);
-                            return {};
-                        },
-                },
-                {
-                    "toggleHideAllDisabledRules",
-                        [&](ArgsCopyScope, CommandVectorType, const session_compliment_data_t *)->std::string
-                        {
-                            hide_disabled_rules = !hide_disabled_rules;
-                            now = std::chrono::steady_clock::now() - std::chrono::seconds(10);
-                            return {};
-                        },
-                },
-            }, {},
+            {}, {2, 2, 2, 2, 2, 2, 2},
             [&](const session_compliment_data_t *)->ScopeType
             {
                 if (const auto cur = std::chrono::steady_clock::now();

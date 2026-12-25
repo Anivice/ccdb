@@ -329,7 +329,7 @@ namespace {
     notification_box_t make_notification_box(const ccdb::print_table_context_t & context)
     {
         const auto & notice = context.notification;
-        const int columns = context.terminal_width * 1223 / 10000 - 2;
+        const int columns = context.terminal_width * 5000 / 10000 - 2;
         const int rows = context.terminal_height - 4;
         if (notice.text.empty() || columns < 1 || rows < 1) return {};
 

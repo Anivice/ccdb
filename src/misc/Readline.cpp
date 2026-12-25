@@ -529,7 +529,7 @@ namespace Readline
         return nullptr;
     }
 
-    static int argument_index(const char* buffer, int start)
+    int argument_index(const char* buffer, int start)
     {
         if (!buffer) return 1;
 
@@ -626,8 +626,6 @@ namespace Readline
 
     SpecialArgumentCandidates SpecialArgumentCandidatesGenerator = nullptr;
 
-    static std::vector < std::string > args_completion_list;
-    static int special_index = 0;
     static std::vector < std::string > active_arg_buffer;
     static int active_arg_index = 0;
     tsl::hopscotch_map < std::string /* command */, std::string /* help msg */ > g_extra_help_map;
@@ -748,180 +746,68 @@ namespace Readline
         rl_forced_update_display();
     }
 
-    char ** cmd_completion(const char *text, const int start, const int end)
+    // Resolve the script independently of GNU Readline's terminal and match buffers.
+    std::vector<std::string> completion_candidates(const std::vector<std::string> & args,
+        const int index, const SpecialArgumentCandidates & generate)
     {
-        (void)end;
-        char **matches = nullptr;
-        std::string this_arg = rl_line_buffer;
-        while (!this_arg.empty() && this_arg.back() == ' ') this_arg.pop_back(); // remove tailing spaces
-        while (!this_arg.empty() && this_arg.front() == ' ') this_arg.erase(this_arg.begin()); // remove leading spaces
-        const int arg_index = argument_index(rl_line_buffer, start) - 1;
-        const std::vector < std::string > args = ccdb::utils::split_via_history(this_arg, " \t\n>|");
-        active_arg_buffer = args;
-        active_arg_index = arg_index;
-
-        auto can_find_special_args = [](const std::vector<std::string> & pargs) {
-            return std::ranges::any_of(pargs, [](const std::string & arg) {
-                return arg.find('[') != std::string::npos;
-            });
+        using Candidates = std::vector<std::string>;
+        if (index < 0 || static_cast<size_t>(index) > args.size()) return {};
+        const auto special = [&](const std::string & name) -> Candidates {
+            if (name == no_subcommands) return {};
+            if (name == arbitrary_length) return {name};
+            return generate ? generate(args, name, index) : Candidates{};
         };
-
-        auto special_handler = [&](const std::string & current_special, const int index)
-        {
-            if (current_special == arbitrary_length) {
-                matches = rl_completion_matches(text, rl_filename_completion_function);
-            }
-            else if (current_special == no_subcommands) {
-                matches = nullptr;
-            }
-            else
-            {
-                if (SpecialArgumentCandidatesGenerator) {
-                    current_verbs = SpecialArgumentCandidatesGenerator(args, current_special, arg_index);
-                    matches = rl_completion_matches(text, arg_generator);
-                }
-                else {
-                    std::cout << "Function not implemented\n";
-                    matches = nullptr;
+        if (index == 0) {
+            Candidates result;
+            for (const auto & verb : command_template_tree.find_sub_commands({})) {
+                if (!verb.starts_with('[')) result.push_back(verb);
+                else if (generate) {
+                    const auto extra = generate({}, verb, index);
+                    result.insert(result.end(), extra.begin(), extra.end());
                 }
             }
-        };
-
-        auto lookup = args;
-        while (lookup.size() > arg_index) lookup.pop_back();
-
-        try
-        {
-            if (arg_index == 0)
-            {
-                args_completion_list.clear();
-                auto verbs = command_template_tree.find_sub_commands({});
-                // replace alias
-                std::vector<std::string> pending_for_removal;
-                std::ranges::for_each(verbs, [&](const auto & arg)
-                {
-                    if (SpecialArgumentCandidatesGenerator)
-                    {
-                        const auto additional = SpecialArgumentCandidatesGenerator({ }, arg, arg_index);
-                        if (!arg.empty() && arg.front() == '[') {
-                            pending_for_removal.push_back(arg);
-                            verbs.insert(verbs.end(), additional.begin(), additional.end());
-                        }
-                    }
-                });
-
-                std::ranges::for_each(pending_for_removal, [&](const auto & rm) {
-                    verbs.erase(std::ranges::find(verbs, rm));
-                });
-                // dedup, if any
-                auto [beg_, end_] = std::ranges::unique(verbs);
-                verbs.erase(beg_, end_);
-                current_verbs = verbs;
-                matches = rl_completion_matches(text, arg_generator);
-            }
-            else
-            {
-                /// remove '|' and '>' specials
-                /// arg_index is pointing at the filler position already, so
-                if (!lookup.empty() && (lookup.back() == ">" || lookup.back() == "|"))
-                {  // preceding one has '>' or '|', asking to fill the position after '>' or '|'
-                    args_completion_list.clear();
-                    if (lookup.back() == ">") {
-                        special_handler("[PWD...]", arg_index);
-                        rl_attempted_completion_over = 1;
-                        return matches;
-                    }
-
-                    special_handler("[SHELLCOMMAND]", arg_index);
-                    rl_attempted_completion_over = 1;
-                    return matches;
-                }
-                else if (const auto sub_commands = command_template_tree.find_sub_commands(lookup);
-                    can_find_special_args(sub_commands))
-                {
-                    args_completion_list.clear();
-                    special_index = arg_index;
-                    args_completion_list = sub_commands;
-                    const auto & current_special = args_completion_list.front();
-                    special_handler(current_special, arg_index);
-                }
-                else {
-                    args_completion_list.clear();
-                    current_verbs = sub_commands;
-                    matches = rl_completion_matches(text, arg_generator);
-                }
-            }
-        }
-        catch (std::invalid_argument &)
-        {
-            // handle alias names when possible
-            if (SpecialArgumentCandidatesGenerator)
-            {
-                const auto & alias_list = SpecialArgumentCandidatesGenerator(args, "[ALIAS]", arg_index);
-                if (!args.empty())
-                {
-                    const auto & alias_name = args.front();
-                    if (const auto ptr = std::ranges::find(alias_list, alias_name);
-                        ptr != alias_list.end())
-                    {
-                        special_handler("[ALIAS_ARGUMENT...]", arg_index);
-                        rl_attempted_completion_over = 1;
-                        return matches;
-                    }
-                }
-            }
-
-            auto complete = [&]
-            {
-                if (const auto current_index = arg_index - special_index;
-                    current_index < args_completion_list.size())
-                {
-                    const auto & arg_cmp = args_completion_list[current_index];
-                    special_handler(arg_cmp, arg_index);
-                }
-                else if (!args_completion_list.empty() &&
-                    (args_completion_list.back() == arbitrary_length
-                        || std::regex_match(args_completion_list.back(), std::regex(R"(\[[\w]+\.\.\.\])"))
-                    )
-                )
-                {
-                    special_handler(args_completion_list.back(), arg_index);
-                }
-                else {
-                    matches = nullptr;
-                }
-            };
-
-            if (!args_completion_list.empty()) {
-                complete();
-            }
-            else {
-                std::vector<std::string> list = lookup, commands;
-                while (!list.empty())
-                {
-                    try {
-                        commands = command_template_tree.find_sub_commands(list);
-                    } catch (std::invalid_argument &) {
-                        list.pop_back();
-                        continue;
-                    }
-
-                    break;
-                }
-
-                if (commands.empty()) {
-                    matches = nullptr;
-                }
-                else {
-                    special_index = static_cast<int>(list.size());
-                    args_completion_list = commands;
-                    complete();
-                }
-            }
+            result.erase(std::unique(result.begin(), result.end()), result.end());
+            return result;
         }
 
+        Candidates lookup(args.begin(), args.begin() + index);
+        if (lookup.back() == ">") return special("[PWD...]");
+        if (lookup.back() == "|") return special("[SHELLCOMMAND]");
+
+        // Walk back to the script node for positional or repeating arguments.
+        while (!lookup.empty()) {
+            Candidates children;
+            try {
+                children = command_template_tree.find_sub_commands(lookup);
+            } catch (const std::invalid_argument &) {
+                if (lookup.size() == static_cast<size_t>(index)) {
+                    const auto aliases = special("[ALIAS]");
+                    if (std::ranges::find(aliases, args.front()) != aliases.end())
+                        return special("[ALIAS_ARGUMENT...]");
+                }
+                lookup.pop_back();
+                continue;
+            }
+            const auto offset = index - lookup.size();
+            if (children.empty() || !children.front().starts_with('['))
+                return offset == 0 ? children : Candidates{};
+            if (offset < children.size()) return special(children[offset]);
+            if (children.back() == arbitrary_length || children.back().ends_with("...]"))
+                return special(children.back());
+            return {};
+        }
+        return {};
+    }
+
+    char ** cmd_completion(const char *text, const int start, const int)
+    {
+        active_arg_buffer = ccdb::utils::split_via_history(rl_line_buffer, " \t\n>|");
+        active_arg_index = argument_index(rl_line_buffer, start) - 1;
+        current_verbs = completion_candidates(active_arg_buffer, active_arg_index, SpecialArgumentCandidatesGenerator);
         rl_attempted_completion_over = 1;
-        return matches;
+        if (current_verbs.size() == 1 && current_verbs.front() == arbitrary_length)
+            return rl_completion_matches(text, rl_filename_completion_function);
+        return rl_completion_matches(text, arg_generator);
     }
 
     int sig_pipe[2] = {-1, -1};

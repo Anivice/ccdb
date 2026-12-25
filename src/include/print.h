@@ -119,24 +119,18 @@ namespace ccdb::utils
     }
 
     using outstream_t = std::basic_ostream<char>;
-    extern outstream_t * outstream_override;
+    // Capture only the calling thread, leaving background workers independent.
+    inline thread_local outstream_t * outstream_override_stdout = nullptr;
+    inline thread_local outstream_t * outstream_override_stderr = nullptr;
 
     template <MessageType MsgType = is_normal, class... Args>
     requires ((StdIOMsgType<Args> || PrintableContainer<Args>) && ...)
     void print(const Args &...args)
     {
-        if (!outstream_override)
-        {
-            if constexpr (std::is_same_v<MsgType, is_error>) {
-                (_print(args, std::cerr), ...);
-            } else {
-                (_print(args, std::cout), ...);
-            }
-        }
-        else
-        {
-            (_print(args, *outstream_override), ...);
-        }
+        constexpr bool error = std::is_same_v<MsgType, is_error>;
+        auto * stream = error ? outstream_override_stderr : outstream_override_stdout;
+        auto & output = stream ? *stream : (error ? std::cerr : std::cout);
+        (_print(args, output), ...);
     }
 }
 

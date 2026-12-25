@@ -18,7 +18,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
 
-static constexpr int max_closed_connection_count = 4096;
 
 #include <algorithm>
 #include <chrono>
@@ -152,22 +151,17 @@ void ccdb::ccdb::get_connections(const std::vector<std::string>& command_vector)
     const auto color_for_newly_opened_connections = color::color24(0,0,0,0,255,0);
 
     tsl::hopscotch_map < std::string, connection_frame_t > connection_frame;
-    static tsl::hopscotch_map < std::string, connection_frame_t > closed_connection_frame; // preserved
     std::vector < connection_frame_t > connections_filtered;
     auto subinfo_ball = std::make_unique<ccdb_atomic_t<subinfo_ball_t>>();
     subinfo_worker_t subinfo_worker;
     std::vector < std::string > title_this_session;
-    bool pause_update = false;
 
     std::vector<int> sort_by_local;
     bool reverse_sort_local = sort_reverse;
     using ScopeType = std::pair<std::vector<connection_frame_t>::const_iterator, std::vector<connection_frame_t>::const_iterator>;
-    using ArgsCopyScope = const ScopeType &;
     bool sorted_already = false;
     auto before = std::chrono::system_clock::now() - std::chrono::seconds(2);
     std::vector < std::vector < std::string > > table_vals;
-    bool show_only_closed_connection_view = false;
-    int closed_connection_view_max_size = max_closed_connection_count;
     int last_mouse_scrolling_vex = 0;
     auto unstable_timepoint = std::chrono::system_clock::now() - std::chrono::seconds(2);
 
@@ -323,10 +317,7 @@ void ccdb::ccdb::get_connections(const std::vector<std::string>& command_vector)
         &sorted_already,
         &connection_frame,
         &connections_filtered,
-        &closed_connection_view_max_size,
-        &show_only_closed_connection_view,
-        &frame_established]
-        (const session_compliment_data_t * data_)
+        &frame_established]()
     {
         sorted_already = false; // sort all after an update
         const auto cur_time = std::chrono::system_clock::now();
@@ -366,53 +357,16 @@ void ccdb::ccdb::get_connections(const std::vector<std::string>& command_vector)
                 std::chrono::duration_cast<std::chrono::seconds>(cur_time - c_.time_of_the_closure).count() > 3;
 
             if (should_delete) {
-                auto new_data = it->second.connection_data;
-                new_data.chainName = "Closed at " + format_time_local(it->second.time_of_the_closure) + " | " + new_data.chainName;
-                closed_connection_frame.emplace(it->first, connection_frame_t{
-                    .connection_data = new_data,
-                    .time_of_the_closure = it->second.time_of_the_closure,
-                    .connection_is_closed = false, // remove the color override
-                });
                 it = connection_frame.erase(it);
             } else {
                 ++it;
             }
         }
 
-        const auto old_size = connections_filtered.size();
         connections_filtered.clear();
-        auto filter = [&](const connection_frame_t & connection)
-        {
-            // determine if we need to filter out the result
-            if (is_connection_valid(connection.connection_data)) {
+        for (const auto & connection : connection_frame | std::views::values) {
+            if (is_connection_valid(connection.connection_data))
                 connections_filtered.emplace_back(connection);
-            }
-        };
-
-        if (closed_connection_frame.size() > closed_connection_view_max_size)
-        {
-            const auto & map_closed = closed_connection_frame | std::views::values;
-            std::vector<connection_frame_t> map_closed_vector { map_closed.begin(), map_closed.end() };
-            std::ranges::sort(map_closed_vector, [](const connection_frame_t & a_, const connection_frame_t & b_)->bool {
-                return a_.time_of_the_closure < b_.time_of_the_closure; // older ones goes first
-            });
-            map_closed_vector.resize(map_closed_vector.size() - closed_connection_view_max_size);
-            for (const auto & connection : map_closed_vector) {
-                closed_connection_frame.erase(connection.connection_data.metadata.connectionID);
-            }
-        }
-
-        for (const auto & map_active =
-            (show_only_closed_connection_view ? closed_connection_frame : connection_frame) | std::views::values;
-                const auto & connection : map_active)
-        {
-            filter(connection);
-        }
-
-        if (const auto new_size = connections_filtered.size();
-            show_only_closed_connection_view && *data_->skip_lines_ != 0 && new_size > old_size)
-        {
-            *data_->skip_lines_ += static_cast<int>(new_size - old_size);
         }
 
         frame_established = true;
@@ -430,202 +384,6 @@ void ccdb::ccdb::get_connections(const std::vector<std::string>& command_vector)
             1 /* host */, 2 /* process */, 1 /* DL */, 1 /* UP */, 1 /* DL Speed */, 1 /* UP Speed */,
             0 /* Rules */, 1 /* Time */, 1 /* Src IP */, 0 /* Dest IP */, 2 /* Type */, 0 /* Chains */
         },
-        {
-                {
-                    "hide",
-                        [&hide_col, &do_col_hide](ArgsCopyScope, CommandVectorType cmd,
-                            const session_compliment_data_t *)->std::string
-                        {
-                            if (cmd.size() == 2) {
-                                hide_col(cmd[1], do_col_hide);
-                                return {};
-                            }
-
-                            return sprint("Unknown command");
-                        },
-                },
-                {
-                    "closeAll",
-                        [this](ArgsCopyScope, CommandVectorType, const session_compliment_data_t *)->std::string
-                        {
-                            if (!backend_instance.close_all_connections())
-                            {
-                                return sprint("Failed to close all connections");
-                            }
-                            return {};
-                        },
-                },
-                {
-                    "closeOnScreen",
-                        [this, &show_only_closed_connection_view](ArgsCopyScope conns, CommandVectorType,
-                            const session_compliment_data_t *)->std::string
-                        {
-                            if (show_only_closed_connection_view) return {}; // silent drop
-                            std::stringstream ss;
-                            std::for_each(conns.first, conns.second,[&](const auto & conn) {
-                                if (!backend_instance.close_connection(conn.connection_data.metadata.connectionID)) {
-                                    ss << sprint("Failed to close connection", conn.connection_data.host, " ");
-                                }
-                            });
-
-                            return ss.str();
-                        }
-                },
-                {
-                    "filterReverse",
-                        [this](ArgsCopyScope, CommandVectorType, const session_compliment_data_t *)->std::string
-                        {
-                            reverse_filter_list = !reverse_filter_list;
-                            return sprint("Filter reversed, current mode: ", reverse_filter_list ? "reverse" : "normal");
-                        },
-                },
-                {
-                    "clearFilters",
-                        [this](ArgsCopyScope, CommandVectorType, const session_compliment_data_t *)->std::string
-                        {
-                            clear_filter(); return {};
-                        },
-                },
-                {
-                    "reverseChainParser",
-                        [this, &show_only_closed_connection_view, &connection_frame](ArgsCopyScope, CommandVectorType,
-                            const session_compliment_data_t *)->std::string
-                        {
-                            if (show_only_closed_connection_view) return {}; // silent drop
-                            backend_instance.parse_chains = !backend_instance.parse_chains;
-                            connection_frame.clear();
-                            return {};
-                        },
-                },
-                {
-                    "filter",
-                        [this](ArgsCopyScope, CommandVectorType vec, const session_compliment_data_t *)->std::string
-                        {
-                            if (vec.size() == 3)
-                            {
-                                try
-                                {
-                                    const auto filter_id = convertToNumber<uint64_t>(vec[1]);
-                                    if (filter_id >= get_conn_titles.size()) throw std::invalid_argument(sprint("Invalid filter ID"));
-                                    std::regex r(vec[2]);
-                                    filter_patterns[filter_id] = vec[2];
-                                }
-                                catch (const std::exception & e) {
-                                    return sprint("Failed to parse filter pattern: ", e.what());
-                                }
-
-                                return { };
-                            }
-
-                            return sprint("Invalid filter command");
-                        },
-                },
-                {
-                    "pause",
-                        [&pause_update](ArgsCopyScope, CommandVectorType, const session_compliment_data_t *)->std::string
-                        {
-                            pause_update = true;
-                            return sprint("Update paused");
-                        }
-                },
-                {
-                    "resume",
-                        [&pause_update](ArgsCopyScope, CommandVectorType, const session_compliment_data_t *)->std::string
-                        {
-                            pause_update = false;
-                            return sprint("Update resumed");
-                        }
-                },
-                {
-                    "sort",
-                        [this](ArgsCopyScope, CommandVectorType vec, const session_compliment_data_t *)->std::string
-                        {
-                            if (vec.size() == 2)
-                            {
-                                try
-                                {
-                                    const auto sort_id = convertToNumber<uint64_t>(vec[1]);
-                                    if (sort_id >= get_conn_titles.size())
-                                        throw std::invalid_argument(sprint("Invalid sort ID"));
-                                    sort_by.set({static_cast<int>(sort_id)});
-                                }
-                                catch (const std::exception& e) {
-                                    return sprint("Invalid sort: ", e.what());
-                                }
-
-                                return { };
-                            }
-
-                            return sprint("Invalid sort command");
-                        }
-                },
-                {
-                    "sortReverse",
-                        [this](ArgsCopyScope, CommandVectorType, const session_compliment_data_t *)->std::string
-                        {
-                            sort_reverse = !sort_reverse; return {};
-                        }
-                },
-                {
-                    "switchView",
-                        [&show_only_closed_connection_view](ArgsCopyScope, CommandVectorType,
-                            const session_compliment_data_t *)->std::string
-                        {
-                            show_only_closed_connection_view = !show_only_closed_connection_view;
-                            return sprint(show_only_closed_connection_view
-                                ? "Closed connection view" : "Continuous connection view");
-                        }
-                },
-                {
-                    "move",
-                        [](ArgsCopyScope, CommandVectorType cmd, const session_compliment_data_t * data_)->std::string
-                        {
-                            try {
-                                if (cmd.size() == 3)
-                                {
-                                    if (cmd[1] == "vertical") {
-                                        *data_->skip_lines_ += convertToNumber<int>(cmd[2]);
-                                    } else if (cmd[1] == "horizontal") {
-                                        *data_->leading_spaces_ += convertToNumber<int>(cmd[2]);
-                                    } else {
-                                        return sprint("Unknown command");
-                                    }
-                                }
-                            } catch (const std::exception& e) {
-                                return e.what();
-                            }
-
-                            return { };
-                        }
-                },
-                {
-                    "setClosedConnectionBufferSpace",
-                        [&closed_connection_view_max_size](ArgsCopyScope, CommandVectorType vec,
-                            const session_compliment_data_t *)->std::string
-                        {
-                            if (vec.size() == 2)
-                            {
-                                try
-                                {
-                                    closed_connection_view_max_size = convertToNumber<int>(vec[1]);
-                                    if (closed_connection_view_max_size <= 0)
-                                        closed_connection_view_max_size = max_closed_connection_count;
-                                    return sprint("Size set to ", closed_connection_view_max_size);
-                                }
-                                catch (const std::exception& e) {
-                                    return sprint("Invalid arguments: ", e.what());
-                                }
-                            }
-
-                            return sprint("Invalid command");
-                        }
-                }
-            },
-            {
-                {"filter", {{"0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11"}}},
-                {"sort", {{"0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11"}}},
-                {"move", {{"vertical", "horizontal"}}}
-            },
         [&](const session_compliment_data_t * data_)->ScopeType
         {
 #ifdef __DEBUG__
@@ -657,10 +415,10 @@ void ccdb::ccdb::get_connections(const std::vector<std::string>& command_vector)
             const auto [sort_by_final, sort_by_global] = refresh_sort(data_);
 
             // set existing ones as all closed
-            if (std::chrono::duration_cast<std::chrono::milliseconds>(now - before).count() > 500 && !pause_update)
+            if (std::chrono::duration_cast<std::chrono::milliseconds>(now - before).count() > 500)
             {
                 before = now;
-                refresh_frame(data_);
+                refresh_frame();
             }
             else
             {
@@ -686,8 +444,7 @@ void ccdb::ccdb::get_connections(const std::vector<std::string>& command_vector)
                 }
             }
 #endif
-            if (database_ready || (!sorted_already &&
-                (!pause_update || sort_by_local != sort_by_global || reverse_sort_local != sort_reverse)))
+            if (database_ready || !sorted_already)
             {
                 sort(connections_filtered, sort_by_final, database.get());
                 if (database_ready) {
@@ -802,9 +559,9 @@ void ccdb::ccdb::get_connections(const std::vector<std::string>& command_vector)
                 pager(color_json(matched_connection->connection_data.metadata.raw_json));
             }
         },
-        [this, &show_only_closed_connection_view](const connection_frame_t * matched_connection)
+        [this](const connection_frame_t * matched_connection)
         {
-            if (matched_connection && !show_only_closed_connection_view) {
+            if (matched_connection) {
                 try {
                     (void)backend_instance.close_connection(matched_connection->connection_data.metadata.connectionID);
                 } catch (...) { }
