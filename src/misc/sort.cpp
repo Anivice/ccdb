@@ -678,6 +678,7 @@ bool sort_url_if_fit(const std::string& a, const std::string& b, const CityDatab
                kb.port,
                kb.normalized_host,
                kb.original);
+    if (local_cache.size() > 8192) local_cache.clear();
     local_cache.emplace(hash, result);
     return result;
 }

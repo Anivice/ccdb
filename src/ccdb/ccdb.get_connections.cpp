@@ -135,6 +135,7 @@ void ccdb::ccdb::get_connections(const std::vector<std::string>& command_vector)
     using DatabaseFuture = std::shared_future<std::shared_ptr<const url_sort::CityDatabase>>;
     static const auto loading = []() -> DatabaseFuture {
         try {
+            pthread_setname_np(pthread_self(), "LZW:/maxmind");
             return std::async(std::launch::async, url_sort::load_city_database, database_path).share();
         } catch (const std::system_error&) {
             return {}; // Thread creation failed. Leave ordinary sorting available.

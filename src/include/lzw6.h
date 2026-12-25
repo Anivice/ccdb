@@ -49,17 +49,33 @@ namespace lzw
 
         uint64_t read(const uint64_t width)
         {
-            const uint64_t total_bits = in.size() * 8;
-            if (bitpos + width > total_bits) throw std::out_of_range("EOF");
-
-            uint64_t v = 0;
-            for (uint64_t i = 0; i < width; ++i, ++bitpos) {
-                const uint64_t bytepos = bitpos >> 3;
-                const uint64_t bitoff  = bitpos & 7;
-                const uint8_t bit = (in[bytepos] >> bitoff) & 1;
-                v |= (static_cast<uint64_t>(bit) << i);
+            const uint64_t total_bits = static_cast<uint64_t>(in.size()) * 8;
+            if (width > 64 || bitpos > total_bits || width > total_bits - bitpos) {
+                throw std::out_of_range("EOF");
             }
-            return v;
+
+            const auto byte = static_cast<std::size_t>(bitpos >> 3);
+            const auto shift = bitpos & 7;
+            // Up to 16 bits at any alignment fit in three little-endian bytes.
+            if (width <= 16 && in.size() - byte >= 3) {
+                const auto* data = in.data() + byte;
+                const uint32_t window = uint32_t{data[0]} | (uint32_t{data[1]} << 8)
+                                      | (uint32_t{data[2]} << 16);
+                bitpos += width;
+                return (window >> shift) & ((1u << width) - 1);
+            }
+
+            // Wider codes and the final bytes must not read past the buffer.
+            uint64_t value = 0;
+            for (uint64_t written = 0; written < width;) {
+                const auto offset = bitpos & 7;
+                const auto count = std::min<uint64_t>(8 - offset, width - written);
+                const uint64_t bits = (in[bitpos >> 3] >> offset) & ((1u << count) - 1);
+                value |= bits << written;
+                bitpos += count;
+                written += count;
+            }
+            return value;
         }
     };
 
@@ -156,29 +172,47 @@ namespace lzw
         void decompress()
         {
             output_.clear();
-            output_.reserve(input_.size());
             BitReaderLSB BitStream(input_);
             uint64_t code_width = MinimumCodeSize + 1;
-            uint64_t next_code = FirstFreeCode;
-            int64_t prev = -1;  // Using -1 as sentinel for "no previous"
-            lzw_dictionary_t < uint64_t, std::string > dictionary;
-
-            dictionary.reserve(MaxDictionarySize);
-            auto init_dict = [&dictionary]
-            {
-                dictionary.clear();
-                for (uint64_t i = 0; i < ClearCode; ++i) {
-                    dictionary[i] = std::string {static_cast<char>(i)};
-                }
+            // Each phrase is already contiguous in the decoded output. Offsets
+            // remain valid when the output vector reallocates.
+            struct Phrase {
+                std::size_t offset;
+                std::size_t length;
             };
-
-            init_dict();
+            // Allocate the entire 12-bit table once. Wider codecs grow on demand.
+            constexpr auto initial_slots = std::min<uint64_t>(MaxCode + 1, 4096);
+            std::vector<Phrase> storage(initial_slots);
+            auto* dictionary = storage.data();
+            uint64_t next_code = FirstFreeCode;
+            std::size_t previous = 0;
+            bool have_previous = false;
 
             // Read first code (should be clear)
             uint64_t code = BitStream.read(code_width);
             if (code != ClearCode) {
                 throw std::invalid_argument("Invalid LZW format!");
             }
+
+            // Resize in batches, keeping only the decoded prefix on return or error.
+            struct OutputCursor {
+                std::vector<uint8_t>& buffer;
+                std::size_t written = 0;
+                ~OutputCursor() { buffer.resize(written); }
+            } out{output_};
+            output_.resize(input_.size());
+            auto* bytes = output_.data();
+            auto available = output_.size();
+            const auto limit = output_.max_size();
+            const auto grow = [&](std::size_t count) {
+                if (count > limit - out.written) {
+                    throw std::length_error("LZW output too large");
+                }
+                const auto doubled = available <= limit / 2 ? available * 2 : limit;
+                output_.resize(std::max(doubled, out.written + count));
+                bytes = output_.data();
+                available = output_.size();
+            };
 
             while (true)
             {
@@ -188,45 +222,50 @@ namespace lzw
                 }
 
                 if (code == ClearCode) {
-                    init_dict();
-                    code_width = MinimumCodeSize + 1;
                     next_code = FirstFreeCode;
-                    prev = -1;
+                    code_width = MinimumCodeSize + 1;
+                    have_previous = false;
                     continue;
                 }
 
-                std::string entry;
-                if (auto it = dictionary.find(code); it != dictionary.end()) {
-                    entry = it->second;
+                const auto start = out.written;
+                if (code < ClearCode) {
+                    if (start == available) grow(1);
+                    bytes[start] = static_cast<uint8_t>(code);
+                    ++out.written;
                 } else {
-                    if (prev == -1 || code != next_code) {
+                    if (!have_previous || code < FirstFreeCode || code > next_code) {
                         throw std::invalid_argument("Corrupted LZW stream (invalid code)");
                     }
-                    const std::string& prev_entry = dictionary[static_cast<uint64_t>(prev)];
-                    entry = prev_entry;
-                    entry.push_back(prev_entry[0]);
+
+                    // KwKwK: the next code refers to the previous phrase plus
+                    // its own first byte, before that entry has been registered.
+                    const bool pending = code == next_code;
+                    const Phrase phrase = pending ? Phrase{previous, start - previous}
+                                                  : dictionary[code];
+                    const auto count = phrase.length + pending;
+                    if (count > available - start) grow(count);
+                    std::memcpy(bytes + start, bytes + phrase.offset, phrase.length);
+                    if (pending) bytes[start + phrase.length] = bytes[previous];
+                    out.written += count;
                 }
 
-                if (prev != -1 && next_code <= MaxCode)
-                {
-                    const std::string prev_entry = dictionary[prev];
-                    std::string new_entry = prev_entry;
-                    new_entry.push_back(entry[0]);
-                    dictionary[next_code] = new_entry;
-                    ++next_code;
-
+                if (have_previous && next_code <= MaxCode) {
+                    if constexpr (MaxCode >= initial_slots) {
+                        if (next_code >= storage.size()) {
+                            storage.resize(std::min<uint64_t>(MaxCode + 1, next_code * 2));
+                            dictionary = storage.data();
+                        }
+                    }
+                    // The first byte just emitted immediately follows the previous phrase.
+                    dictionary[next_code++] = {previous, start - previous + 1};
                     const uint64_t threshold = (1ULL << code_width) - (EarlyChange ? 1 : 0);
                     if (next_code >= threshold && code_width < LZWMaxBitSize) {
                         ++code_width;
                     }
                 }
-
-                // Add entry to output
-                if (output_.capacity() < entry.size() + output_.size()) {
-                    output_.reserve(std::max(output_.size() * 2, entry.size() + output_.size()));
-                }
-                output_.insert(output_.end(), entry.begin(), entry.end());
-                prev = static_cast<int64_t>(code);
+                previous = start;
+                have_previous = true;
             }
         }
     };
