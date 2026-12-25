@@ -2,11 +2,21 @@
 #include <cctype>
 #include <cstdint>
 #include <optional>
+#include <ranges>
 #include <string>
 #include <string_view>
 #include <tuple>
 #include <utility>
 #include <vector>
+#ifdef CCDB_WITH_GEOIP_AWARE_IP_SORTING
+#include <array>
+#include <cstdlib>
+#include <cstring>
+#include <maxminddb.h>
+#include <arpa/inet.h>
+#include "geoip_database.h"
+#include "utils/binary.h"
+#endif
 #include "utf8.h"
 #ifndef __WINDOWS_MSVC_BUILD__
 #include "libpsl.h"
@@ -36,7 +46,19 @@ struct ParsedHostPort {
     std::uint16_t port = 0;  // validated numeric port
 };
 
+#ifdef CCDB_WITH_GEOIP_AWARE_IP_SORTING
+struct IpKey {
+    bool ipv6 = false;
+    std::array<unsigned char, 16> bytes{};
+    std::uint16_t port = 0;
+};
+
+#endif
+
 struct SortKey {
+#ifdef CCDB_WITH_GEOIP_AWARE_IP_SORTING
+    std::optional<IpKey> ip;
+#endif
     bool matched = false;
 
     std::string registrable_reversed; // e.g. "com.example", "uk.co.example"
@@ -50,12 +72,12 @@ struct SortKey {
 constexpr bool kAllowUnderscoreInLabels = false;
 
 static inline bool is_ascii_alpha(char c) {
-    const unsigned char uc = static_cast<unsigned char>(c);
+    const auto uc = static_cast<unsigned char>(c);
     return (uc >= 'A' && uc <= 'Z') || (uc >= 'a' && uc <= 'z');
 }
 
 static inline bool is_ascii_digit(char c) {
-    const unsigned char uc = static_cast<unsigned char>(c);
+    const auto uc = static_cast<unsigned char>(c);
     return uc >= '0' && uc <= '9';
 }
 
@@ -91,12 +113,7 @@ static bool all_digits(std::string_view s)
     if (s.empty()) {
         return false;
     }
-    for (char c : s) {
-        if (!is_ascii_digit(c)) {
-            return false;
-        }
-    }
-    return true;
+    return std::ranges::all_of(s, is_ascii_digit);
 }
 
 static std::vector<std::string_view> split_labels_sv(std::string_view s) 
@@ -212,13 +229,9 @@ static bool validate_host_for_this_sorter(
         return false;
     }
 
-    for (std::string_view label : labels) {
-        if (!is_valid_dns_label(label, allow_underscore)) {
-            return false;
-        }
-    }
-
-    return true;
+    return std::ranges::all_of(labels, [allow_underscore](std::string_view label) {
+        return is_valid_dns_label(label, allow_underscore);
+    });
 }
 
 static std::optional<std::uint16_t> parse_port(std::string_view s) 
@@ -238,6 +251,112 @@ static std::optional<std::uint16_t> parse_port(std::string_view s)
     return static_cast<std::uint16_t>(value);
 }
 
+#ifdef CCDB_WITH_GEOIP_AWARE_IP_SORTING
+static std::optional<IpKey> parse_ip(std::string_view authority)
+{
+    IpKey key;
+    auto host = authority;
+    const auto colon = authority.find(':');
+    if (authority.starts_with('[')) {
+        const auto end = authority.find(']');
+        if (end == std::string_view::npos) return std::nullopt;
+        key.ipv6 = true;
+        host = authority.substr(1, end - 1);
+        authority.remove_prefix(end + 1);
+    } else if (colon != authority.rfind(':')) {
+        // Unbracketed IPv6 has no unambiguous port separator.
+        key.ipv6 = true;
+        authority = {};
+    } else if (colon != std::string_view::npos) {
+        host = authority.substr(0, colon);
+        authority.remove_prefix(colon);
+    } else {
+        authority = {};
+    }
+    if (!authority.empty()) {
+        if (authority.front() != ':') return std::nullopt;
+        const auto port = parse_port(authority.substr(1));
+        if (!port) return std::nullopt;
+        key.port = *port;
+    }
+    if (host.size() >= INET6_ADDRSTRLEN || host.find('\0') != std::string_view::npos ||
+        inet_pton(key.ipv6 ? AF_INET6 : AF_INET, std::string(host).c_str(), key.bytes.data()) != 1) {
+        return std::nullopt;
+    }
+    return key;
+}
+
+class CityDatabase {
+    std::vector<uint8_t> embedded;
+    MMDB_s db{};
+    bool opened = false;
+
+public:
+    CityDatabase() {
+        const char* path = std::getenv("CCDB_GEOIP_DB");
+        if (path && *path) {
+            opened = MMDB_open(path, MMDB_MODE_MMAP, &db) == MMDB_SUCCESS;
+            return;
+        }
+        embedded = ccdb::utils::decompress({geoip_database, geoip_database + geoip_database_len});
+        opened = MMDB_open_buffer(embedded.data(), embedded.size(), &db) == MMDB_SUCCESS;
+    }
+    ~CityDatabase() {
+        if (opened) MMDB_close(&db);
+    }
+    CityDatabase(const CityDatabase&) = delete;
+    CityDatabase& operator=(const CityDatabase&) = delete;
+
+    // Views refer to the read-only mapping, held for the lifetime of the sorter.
+    std::pair<std::string_view, std::string_view> location(const IpKey& ip) const {
+        if (!opened) return {};
+        sockaddr_in v4{};
+        sockaddr_in6 v6{};
+        const sockaddr* address;
+        if (ip.ipv6) {
+            v6.sin6_family = AF_INET6;
+            std::memcpy(&v6.sin6_addr, ip.bytes.data(), sizeof(v6.sin6_addr));
+            address = reinterpret_cast<const sockaddr*>(&v6);
+        } else {
+            v4.sin_family = AF_INET;
+            std::memcpy(&v4.sin_addr, ip.bytes.data(), sizeof(v4.sin_addr));
+            address = reinterpret_cast<const sockaddr*>(&v4);
+        }
+        int error = MMDB_SUCCESS;
+        auto result = MMDB_lookup_sockaddr(&db, address, &error);
+        if (error != MMDB_SUCCESS || !result.found_entry) return {};
+
+        auto name = [&](const char* field) -> std::string_view {
+            MMDB_entry_data_s data{};
+            if (MMDB_get_value(&result.entry, &data, field, "names", "en", nullptr) == MMDB_SUCCESS &&
+                data.has_data && data.type == MMDB_DATA_TYPE_UTF8_STRING) {
+                return {data.utf8_string, data.data_size};
+            }
+            return {};
+        };
+        return {name("city"), name("country")};
+    }
+};
+
+static bool ip_less(const SortKey& left_key, const SortKey& right_key)
+{
+    const auto& a = *left_key.ip;
+    const auto& b = *right_key.ip;
+    if (a.ipv6 != b.ipv6) return !a.ipv6;
+    // Network byte order makes byte comparison numeric for both /24 and /64.
+    const int range = std::memcmp(a.bytes.data(), b.bytes.data(), a.ipv6 ? 8 : 3);
+    if (range != 0) return range < 0;
+    if (a.bytes != b.bytes) {
+        static const CityDatabase database;
+        const auto left = database.location(a);
+        const auto right = database.location(b);
+        if (left != right) return left < right;
+        return a.bytes < b.bytes;
+    }
+    return std::tie(a.port, left_key.original) < std::tie(b.port, right_key.original);
+}
+#endif
+
 static bool valid_scheme(std::string_view s) 
 {
     if (s.empty() || !is_ascii_alpha(s.front())) {
@@ -253,9 +372,8 @@ static bool valid_scheme(std::string_view s)
     return true;
 }
 
-static std::optional<ParsedHostPort> extract_host_port(std::string_view input) 
+static std::optional<std::string_view> extract_authority(std::string_view s)
 {
-    const std::string s = trim_ascii(input);
     if (s.empty()) {
         return std::nullopt;
     }
@@ -299,6 +417,11 @@ static std::optional<ParsedHostPort> extract_host_port(std::string_view input)
         return std::nullopt;
     }
 
+    return authority;
+}
+
+static std::optional<ParsedHostPort> extract_host_port(std::string_view authority)
+{
     // Reject bracketed IPv6/IP-literal.
     if (authority.front() == '[') {
         return std::nullopt;
@@ -354,11 +477,11 @@ static std::string reverse_labels(std::string_view domain)
     const auto labels = split_labels_sv(domain);
     std::string out;
 
-    for (auto it = labels.rbegin(); it != labels.rend(); ++it) {
+    for (auto label : std::views::reverse(labels)) {
         if (!out.empty()) {
             out.push_back('.');
         }
-        out.append(it->data(), it->size());
+        out.append(label.data(), label.size());
     }
 
     return out;
@@ -393,17 +516,14 @@ static std::optional<std::string> heuristic_registrable_domain(std::string_view 
     }
 
     // Small heuristic for common 2-letter ccTLD structures.
-    static const char* const common_second_level[] = {
+    static constexpr const char* const common_second_level[] = {
         "ac", "co", "com", "edu", "gov", "net", "org"
     };
 
-    auto is_common_second_level = [](std::string_view s) {
-        for (const char* item : common_second_level) {
-            if (s == item) {
-                return true;
-            }
-        }
-        return false;
+    auto is_common_second_level = [](const std::string_view s) {
+        return std::ranges::any_of(common_second_level, [s](std::string_view item) {
+            return s == item;
+        });
     };
 
     bool use_three = false;
@@ -467,7 +587,14 @@ static SortKey make_sort_key(const std::string& original)
     SortKey key;
     key.original = original;
 
-    const auto parsed = extract_host_port(original);
+    const auto trimmed = trim_ascii(original);
+    const auto authority = extract_authority(trimmed);
+    if (!authority) return key;
+#ifdef CCDB_WITH_GEOIP_AWARE_IP_SORTING
+    key.ip = parse_ip(*authority);
+    if (key.ip) return key;
+#endif
+    const auto parsed = extract_host_port(*authority);
     if (!parsed) {
         return key;
     }
@@ -495,6 +622,11 @@ bool sort_url_if_fit(const std::string& a, const std::string& b)
     const SortKey ka = make_sort_key(a);
     const SortKey kb = make_sort_key(b);
 
+#ifdef CCDB_WITH_GEOIP_AWARE_IP_SORTING
+    if (ka.matched != kb.matched) return ka.matched;
+    if (ka.ip.has_value() != kb.ip.has_value()) return ka.ip.has_value();
+    if (ka.ip) return ip_less(ka, kb);
+#endif
     // matched strings first; then domain-aware grouping; then tie-breakers
     return std::make_tuple(
                !ka.matched,

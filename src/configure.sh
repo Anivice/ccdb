@@ -75,6 +75,7 @@ export MUSL_SYSROOT="$MUSL_SYSROOT/"
 echo "$MUSL_SYSROOT"
 
 env PATH="$MUSL_SYSROOT"/bin/:"$PATH" cmake -B "$BUILD_DIR" -S "$script_dir" \
+            -DCCDB_WITH_GEOIP_AWARE_IP_SORTING="${CCDB_WITH_GEOIP_AWARE_IP_SORTING:-OFF}" \
             -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_SYSTEM_NAME=Linux \
             -DCMAKE_C_COMPILER="$CC" \

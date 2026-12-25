@@ -254,6 +254,17 @@ target_link_libraries(ccdb PRIVATE
         openssl::openssl libpsl::libpsl icu4c::icu4c
         re2::re2
 )
+option(CCDB_WITH_GEOIP_AWARE_IP_SORTING "Group IPs by network, city and country" OFF)
+if(CCDB_WITH_GEOIP_AWARE_IP_SORTING AND NOT WIN32)
+    set(CCDB_GEOIP_FILE "${CMAKE_CURRENT_SOURCE_DIR}/resources/GeoLite2-City.mmdb" CACHE FILEPATH
+        "GeoLite2 City database to embed into CCDB")
+    add_subdirectory(ExternalLibraries/libmaxminddb-1.13.3 EXCLUDE_FROM_ALL)
+    generate_from_resource_file(ccdb_geoip_database "${CCDB_GEOIP_FILE}"
+        geoip_database.cpp geoip_database.h geoip_database false)
+    set_target_properties(ccdb_geoip_database PROPERTIES POSITION_INDEPENDENT_CODE ON)
+    target_link_libraries(ccdb PRIVATE maxminddb::maxminddb ccdb_geoip_database)
+    target_compile_definitions(ccdb PRIVATE CCDB_WITH_GEOIP_AWARE_IP_SORTING=1)
+endif()
 add_dependencies(ccdb READLINE OPENSSL compress LIBPSL LIBUNWIND)
 target_compile_options(ccdb PRIVATE -fno-omit-frame-pointer -g3 -gdwarf-4 -fstack-protector-all)
 
