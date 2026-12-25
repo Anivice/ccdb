@@ -50,16 +50,19 @@ void ccdb::continuous_table(const int banner, const std::vector<bool>& do_col_hi
     std::atomic < search_move_t > search_focus_move_ = IDLE_STATE;
     std::atomic_bool running = true;
     std::atomic_bool window_size_change = false;
+    continuous_table_state_t state;
     session_compliment_data_t compliment_data = {
         .leading_spaces_ = &leading_spaces_,
         .max_leading_spaces_ = &max_leading_spaces_,
         .skip_lines_ = &current_skip_lines_,
         .max_skip_lines_ = &max_skip_lines_,
         .sort_by_from_watcher = &sort_by_from_watcher_,
-        .skip_frame = false
+        .skip_frame = false,
+        .show_info = [&state](std::string_view message, std::string_view level) {
+            state.show_info(message, level);
+        }
     };
 
-    continuous_table_state_t state;
     for (const auto & name : CommandMap | std::views::keys) state.command_names.emplace_back(name);
     const auto get_frame = [&] { return continuous_table_state_t::external_banner(banner_command); };
     int start_line = 5 + banner;

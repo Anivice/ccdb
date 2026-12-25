@@ -301,26 +301,26 @@ namespace ccdb
         void generic_input_watcher(const std::string & name, std::atomic_bool * running) const;
 
         struct get_conn_input_watcher_context_t {
-            std::atomic_bool * running_ptr;
-            std::atomic_int * leading_spaces_ptr;
-            const std::atomic_int * max_leading_spaces_ptr;
-            std::atomic_int * current_skip_lines_ptr;
-            const std::atomic_int * max_skip_lines_ptr;
-            std::atomic_int * mouse_x;
-            std::atomic_int * mouse_y;
-            std::atomic_bool * space_pressed;
-            std::atomic_bool * kill_signal_sent;
-            std::atomic_bool * refocus;
-            std::atomic_bool * show_detail;
-            std::atomic_int * sort_by_ptr;
-            std::atomic_int * focus_move;
-            const std::atomic_bool * pause;
-            std::atomic_bool * show_search;
-            ccdb_atomic_t < std::u32string > * search_content_buffer;
-            std::atomic_int * cursor_position;
-            std::atomic < search_move_t > * search_focus_move;
-            std::atomic_int * tab_suggestion_requested;
-            std::atomic_bool * reset_completion;
+            std::atomic_bool * running_ptr{};
+            std::atomic_int * leading_spaces_ptr{};
+            const std::atomic_int * max_leading_spaces_ptr{};
+            std::atomic_int * current_skip_lines_ptr{};
+            const std::atomic_int * max_skip_lines_ptr{};
+            std::atomic_int * mouse_x{};
+            std::atomic_int * mouse_y{};
+            std::atomic_bool * space_pressed{};
+            std::atomic_bool * kill_signal_sent{};
+            std::atomic_bool * refocus{};
+            std::atomic_bool * show_detail{};
+            std::atomic_int * sort_by_ptr{};
+            std::atomic_int * focus_move{};
+            const std::atomic_bool * pause{};
+            std::atomic_bool * show_search{};
+            ccdb_atomic_t < std::u32string > * search_content_buffer{};
+            std::atomic_int * cursor_position{};
+            std::atomic < search_move_t > * search_focus_move{};
+            std::atomic_int * tab_suggestion_requested{};
+            std::atomic_bool * reset_completion{};
             search_view_t * search_view = nullptr;
             std::atomic_int * right_click_y = nullptr;
         };
@@ -366,6 +366,7 @@ namespace ccdb
             const std::atomic_int * max_skip_lines_;
             std::atomic_int * sort_by_from_watcher;
             bool skip_frame;
+            std::function<void(std::string_view, std::string_view)> show_info;
         };
         template < typename ContainerType, typename ScopeType >
         using CommandType = tsl::hopscotch_map < std::string, std::function<std::string(const ScopeType &,
@@ -397,7 +398,7 @@ namespace ccdb
             void show_info(std::string_view, std::string_view, int timeout = -1);
             void clear_completion();
             const std::vector<String> & parse_command(const String &);
-            bool notice_expired() const;
+            [[nodiscard]] bool notice_expired() const;
             print_table_context_t::notification_t notification();
             void set_active_focus(std::string_view);
             void complete_command(String, const CommandAutoCompleteType &,

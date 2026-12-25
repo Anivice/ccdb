@@ -7,6 +7,12 @@
 [![CI](https://github.com/Anivice/ccdb/actions/workflows/LinuxBuildAction_MUSL_Static.yml/badge.svg?branch=main)](https://github.com/Anivice/ccdb/actions/workflows/LinuxStaticBuildAction_MUSL_Static.yml)  
 [![CI](https://github.com/Anivice/ccdb/actions/workflows/WindowsBuildAction.yml/badge.svg?branch=main)](https://github.com/Anivice/ccdb/actions/workflows/WindowsBuildAction.yml)  
 
+[![MaxMind GeoIP Linux x86_64](https://github.com/Anivice/ccdb/actions/workflows/LinuxBuildAction-MaxmindGeoIPAwareSort.yaml/badge.svg?branch=main)](https://github.com/Anivice/ccdb/actions/workflows/LinuxBuildAction-MaxmindGeoIPAwareSort.yaml)<br>
+[![MaxMind GeoIP Linux ARM64](https://github.com/Anivice/ccdb/actions/workflows/LinuxBuildActionAARCH64-MaxmindGeoIPAwareSort.yaml/badge.svg?branch=main)](https://github.com/Anivice/ccdb/actions/workflows/LinuxBuildActionAARCH64-MaxmindGeoIPAwareSort.yaml)<br>
+[![MaxMind GeoIP AppImage x86_64](https://github.com/Anivice/ccdb/actions/workflows/LinuxBuildAction_AppImage-MaxmindGeoIPAwareSort.yaml/badge.svg?branch=main)](https://github.com/Anivice/ccdb/actions/workflows/LinuxBuildAction_AppImage-MaxmindGeoIPAwareSort.yaml)<br>
+[![MaxMind GeoIP AppImage ARM64](https://github.com/Anivice/ccdb/actions/workflows/LinuxBuildActionAARCH64_AppImage-MaxmindGeoIPAwareSort.yaml/badge.svg?branch=main)](https://github.com/Anivice/ccdb/actions/workflows/LinuxBuildActionAARCH64_AppImage-MaxmindGeoIPAwareSort.yaml)<br>
+[![MaxMind GeoIP Static musl](https://github.com/Anivice/ccdb/actions/workflows/LinuxBuildAction_MUSL_Static-MaxmindGeoIPAwareSort.yaml/badge.svg?branch=main)](https://github.com/Anivice/ccdb/actions/workflows/LinuxBuildAction_MUSL_Static-MaxmindGeoIPAwareSort.yaml)
+
 > [!WARNING]
 > ***CCDB HAS POOR CHINESE LANGUAGE SUPPORT***
 > 

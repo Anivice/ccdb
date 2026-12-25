@@ -89,7 +89,7 @@ int ccdb::ccdb::arg_index(const std::string &buffer, const int cursor_position)
 
 using namespace ccdb::utils;
 
-void ccdb::ccdb::continuous_table_state_t::show_info(std::string_view msg, std::string_view level, int timeout)
+void ccdb::ccdb::continuous_table_state_t::show_info(const std::string_view msg, const std::string_view level, const int timeout)
 {
     if (msg.empty()) return;
     auto foreground = level == "ERROR" ? color::color(5,0,0)
@@ -207,7 +207,6 @@ void ccdb::ccdb::continuous_table_state_t::complete_command(String command_input
     show_info(sprint("(Tab suggestion: ") + suggestion_text + ")", "INFO", 60000);
     suggestion = (suggestion + 1) % static_cast<int>(suggestions.size());
 }
-
 
 bool ccdb::ccdb::continuous_table_state_t::notice_expired() const
 {

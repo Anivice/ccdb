@@ -27,6 +27,10 @@ static constexpr int max_closed_connection_count = 4096;
 #include "ccdb.h"
 #include "search_clipboard.h"
 #include "utils.h"
+#include "sort.h"
+#ifdef CCDB_WITH_GEOIP_AWARE_IP_SORTING
+# include <future>
+#endif
 
 namespace
 {
@@ -38,6 +42,9 @@ namespace
         std::chrono::system_clock::time_point time_of_the_establishment;
         bool connection_is_closed = false;
         int connection_is_new = 0;
+#ifdef CCDB_WITH_GEOIP_AWARE_IP_SORTING
+        std::string geoip_label;
+#endif
     };
 }
 
@@ -72,40 +79,6 @@ namespace
 {
     pad_string(host)
     pad_string(src)
-
-    template < typename T >
-    class compare_t
-    {
-        const T & host;
-        std::function<bool(const T&a, const T&b)> comp;
-
-    public:
-        explicit compare_t(const T & host_, std::function<bool(const T&a, const T&b)> comp_) : host(host_), comp(std::move(comp_)) {}
-
-        bool operator > (const compare_t & other) const {
-            return comp(host, other.host);
-        }
-
-        bool operator == (const compare_t & other) const {
-            return host == other.host;
-        }
-
-        bool operator < (const compare_t & other) const {
-            return !(*this == other || *this > other); // < --> !(>=)
-        }
-
-        compare_t & operator = (const compare_t& other) = default;
-        compare_t & operator = (compare_t&& other) = default;
-        compare_t(const compare_t & other) = default;
-        compare_t(compare_t&& other) = default;
-    };
-
-    class host_compare_t : public compare_t < std::string >
-    {
-    public:
-        explicit host_compare_t(const std::string & h) : compare_t(h, sort_url_if_fit) { }
-        host_compare_t() : compare_t("", [](const auto &, const auto &){return false;}) { }
-    };
 }
 
 void ccdb::ccdb::get_connections(const std::vector<std::string>& command_vector)
@@ -155,6 +128,25 @@ void ccdb::ccdb::get_connections(const std::vector<std::string>& command_vector)
         }
     }
 
+    std::shared_ptr<const url_sort::CityDatabase> database;
+#ifdef CCDB_WITH_GEOIP_AWARE_IP_SORTING
+    // Share one background load across views. Leaving the table never joins the worker.
+    static const auto database_path = utils::getenv("CCDB_GEOIP_DB");
+    using DatabaseFuture = std::shared_future<std::shared_ptr<const url_sort::CityDatabase>>;
+    static const auto loading = []() -> DatabaseFuture {
+        try {
+            return std::async(std::launch::async, url_sort::load_city_database, database_path).share();
+        } catch (const std::system_error&) {
+            return {}; // Thread creation failed. Leave ordinary sorting available.
+        }
+    }();
+    const auto ready = [] {
+        return !loading.valid() || loading.wait_for(std::chrono::seconds(0)) == std::future_status::ready;
+    };
+    bool announce_loading = !ready();
+    bool load_pending = true;
+#endif
+
     const auto color_for_closed_connections = color::color24(255,255,255,255,0,0);
     const auto color_for_newly_opened_connections = color::color24(0,0,0,0,255,0);
 
@@ -178,7 +170,8 @@ void ccdb::ccdb::get_connections(const std::vector<std::string>& command_vector)
     int last_mouse_scrolling_vex = 0;
     auto unstable_timepoint = std::chrono::system_clock::now() - std::chrono::seconds(2);
 
-    auto sort = [](std::vector<connection_frame_t> & connections, const std::vector<int> & sort_by_final)
+    auto sort = [](std::vector<connection_frame_t> & connections, const std::vector<int> & sort_by_final,
+                   const url_sort::CityDatabase* database)
     {
         std::ranges::sort(connections,
         [&](const connection_frame_t& a_, const connection_frame_t& b_)
@@ -204,12 +197,10 @@ void ccdb::ccdb::get_connections(const std::vector<std::string>& command_vector)
                 return compare(split(x), split(y));
             };
 
-            // Lazy construction, only needed for host comparisons.
             const auto compare_host = [&]() -> int {
-                return compare(
-                    host_compare_t(a.host),
-                    host_compare_t(b.host)
-                );
+                if (url_sort::sort_url_if_fit(a.host, b.host, database)) return 1;
+                if (url_sort::sort_url_if_fit(b.host, a.host, database)) return -1;
+                return 0;
             };
 
             for (const int key : sort_by_final)
@@ -270,6 +261,14 @@ void ccdb::ccdb::get_connections(const std::vector<std::string>& command_vector)
 
                 return compare_host() > 0;
         });
+#ifdef CCDB_WITH_GEOIP_AWARE_IP_SORTING
+        if (database) {
+            for (auto& row : connections) {
+                const auto& conn = row.connection_data;
+                row.geoip_label = url_sort::geoip_label(*database, conn.host, conn.destination);
+            }
+        }
+#endif
     };
 
     auto refresh_sort = [this, &sort_by_local, &sorted_already, &reverse_sort_local]
@@ -409,8 +408,9 @@ void ccdb::ccdb::get_connections(const std::vector<std::string>& command_vector)
             filter(connection);
         }
 
-        const auto new_size = connections_filtered.size();
-        if (show_only_closed_connection_view && *data_->skip_lines_ != 0 && new_size > old_size) {
+        if (const auto new_size = connections_filtered.size();
+            show_only_closed_connection_view && *data_->skip_lines_ != 0 && new_size > old_size)
+        {
             *data_->skip_lines_ += static_cast<int>(new_size - old_size);
         }
 
@@ -630,6 +630,13 @@ void ccdb::ccdb::get_connections(const std::vector<std::string>& command_vector)
 #ifdef __DEBUG__
             ++total;
 #endif
+#ifdef CCDB_WITH_GEOIP_AWARE_IP_SORTING
+            if (announce_loading) {
+                data_->show_info(database_path.empty() ? sprint("Decompressing GeoIP database...")
+                                                       : sprint("Loading GeoIP database..."), "INFO");
+                announce_loading = false;
+            }
+#endif
             const auto now = std::chrono::system_clock::now();
             if (last_mouse_scrolling_vex != data_->skip_lines_->load()) { // skip fast scrolling
 #ifdef __DEBUG__
@@ -661,15 +668,30 @@ void ccdb::ccdb::get_connections(const std::vector<std::string>& command_vector)
 #endif
             }
 
-            if (!sorted_already &&
-                (!pause_update ||
-                    (pause_update &&
-                        (sort_by_local != sort_by_global || reverse_sort_local != sort_reverse)
-                    )
-                )
-            )
+            bool database_ready = false;
+#ifdef CCDB_WITH_GEOIP_AWARE_IP_SORTING
+            // Poll only between sorts. All comparisons in a pass use the same database.
+            if (load_pending && ready())
             {
-                sort(connections_filtered, sort_by_final);
+                load_pending = false;
+                try {
+                    if (loading.valid()) database = loading.get();
+                } catch (const std::exception&) {
+                    // Decompression failed. Keep the ordinary host comparator.
+                }
+                database_ready = static_cast<bool>(database);
+                if (!database_ready) {
+                    data_->show_info(sprint("GeoIP database unavailable. Using standard sorting."), "WARNING");
+                }
+            }
+#endif
+            if (database_ready || (!sorted_already &&
+                (!pause_update || sort_by_local != sort_by_global || reverse_sort_local != sort_reverse)))
+            {
+                sort(connections_filtered, sort_by_final, database.get());
+                if (database_ready) {
+                    data_->show_info(sprint("GeoIP sorting enabled."), "INFO");
+                }
                 sorted_already = true; // skip sort if no updates
                 pad_host(connections_filtered);
                 pad_src(connections_filtered);
@@ -833,7 +855,12 @@ void ccdb::ccdb::get_connections(const std::vector<std::string>& command_vector)
             std::for_each(current_frame.first, current_frame.second, [&](const auto & connection)
             {
                 table_vals.emplace_back(std::vector{
+#ifdef CCDB_WITH_GEOIP_AWARE_IP_SORTING
+                    connection.geoip_label.empty() ? connection.connection_data.host
+                        : connection.geoip_label + " " + connection.connection_data.host,
+#else
                     connection.connection_data.host,
+#endif
                     connection.connection_data.processName,
                     value_to_size(connection.connection_data.totalDownloadedBytes),
                     value_to_size(connection.connection_data.totalUploadedBytes),

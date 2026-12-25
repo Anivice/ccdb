@@ -1,3 +1,4 @@
+#include "sort.h"
 #include <algorithm>
 #include <cctype>
 #include <cstdint>
@@ -10,7 +11,6 @@
 #include <vector>
 #ifdef CCDB_WITH_GEOIP_AWARE_IP_SORTING
 #include <array>
-#include <cstdlib>
 #include <cstring>
 #include <maxminddb.h>
 #include <arpa/inet.h>
@@ -18,6 +18,7 @@
 #include "utils/binary.h"
 #endif
 #include "utf8.h"
+#include "tsl/hopscotch_map.h"
 #ifndef __WINDOWS_MSVC_BUILD__
 #include "libpsl.h"
 #endif //__WINDOWS_MSVC_BUILD__
@@ -292,23 +293,24 @@ class CityDatabase {
     bool opened = false;
 
 public:
-    CityDatabase() {
-        const char* path = std::getenv("CCDB_GEOIP_DB");
-        if (path && *path) {
-            opened = MMDB_open(path, MMDB_MODE_MMAP, &db) == MMDB_SUCCESS;
+    explicit CityDatabase(const std::string& path) {
+        if (!path.empty()) {
+            opened = MMDB_open(path.c_str(), MMDB_MODE_MMAP, &db) == MMDB_SUCCESS;
             return;
         }
         embedded = ccdb::utils::decompress({geoip_database, geoip_database + geoip_database_len});
         opened = MMDB_open_buffer(embedded.data(), embedded.size(), &db) == MMDB_SUCCESS;
     }
+    [[nodiscard]] bool valid() const { return opened; }
     ~CityDatabase() {
         if (opened) MMDB_close(&db);
     }
     CityDatabase(const CityDatabase&) = delete;
     CityDatabase& operator=(const CityDatabase&) = delete;
 
-    // Views refer to the read-only mapping, held for the lifetime of the sorter.
-    std::pair<std::string_view, std::string_view> location(const IpKey& ip) const {
+    // Views refer to the mapping or decompressed bytes owned by this database.
+    [[nodiscard]] std::pair<std::string_view, std::string_view> location(const IpKey& ip, bool use_country_code = false) const
+    {
         if (!opened) return {};
         sockaddr_in v4{};
         sockaddr_in6 v6{};
@@ -326,19 +328,44 @@ public:
         auto result = MMDB_lookup_sockaddr(&db, address, &error);
         if (error != MMDB_SUCCESS || !result.found_entry) return {};
 
-        auto name = [&](const char* field) -> std::string_view {
+        auto text = [&](const char* field, const char* key, const char* language) -> std::string_view {
             MMDB_entry_data_s data{};
-            if (MMDB_get_value(&result.entry, &data, field, "names", "en", nullptr) == MMDB_SUCCESS &&
+            const char* path[] = {field, key, language, nullptr};
+            if (MMDB_aget_value(&result.entry, &data, path) == MMDB_SUCCESS &&
                 data.has_data && data.type == MMDB_DATA_TYPE_UTF8_STRING) {
                 return {data.utf8_string, data.data_size};
             }
             return {};
         };
-        return {name("city"), name("country")};
+        return {text("city", "names", "en"), use_country_code
+            ? text("country", "iso_code", nullptr) : text("country", "names", "en")};
     }
 };
 
-static bool ip_less(const SortKey& left_key, const SortKey& right_key)
+std::shared_ptr<const CityDatabase> load_city_database(const std::string& path)
+{
+    auto database = std::make_shared<CityDatabase>(path);
+    return database->valid() ? database : nullptr;
+}
+
+std::string geoip_label(const CityDatabase& database, const std::string& host,
+                        const std::string& destination)
+{
+    auto ip = parse_ip(trim_ascii(host));
+    if (!ip && !destination.empty()) ip = parse_ip(destination);
+    if (!ip) return {};
+
+    const auto [city, code] = database.location(*ip, true);
+    if (city.empty() && code.empty()) return {};
+    std::string label = "[";
+    label += city;
+    if (!city.empty() && !code.empty()) label += '/';
+    label += code;
+    label += ']';
+    return label;
+}
+
+static bool ip_less(const SortKey& left_key, const SortKey& right_key, const CityDatabase& database)
 {
     const auto& a = *left_key.ip;
     const auto& b = *right_key.ip;
@@ -347,7 +374,6 @@ static bool ip_less(const SortKey& left_key, const SortKey& right_key)
     const int range = std::memcmp(a.bytes.data(), b.bytes.data(), a.ipv6 ? 8 : 3);
     if (range != 0) return range < 0;
     if (a.bytes != b.bytes) {
-        static const CityDatabase database;
         const auto left = database.location(a);
         const auto right = database.location(b);
         if (left != right) return left < right;
@@ -582,7 +608,7 @@ static std::optional<std::string> registrable_domain_from_psl(std::string_view h
 #endif //__WINDOWS_MSVC_BUILD__
 
 
-static SortKey make_sort_key(const std::string& original) 
+static SortKey make_sort_key(const std::string& original, [[maybe_unused]] const CityDatabase* database)
 {
     SortKey key;
     key.original = original;
@@ -591,8 +617,10 @@ static SortKey make_sort_key(const std::string& original)
     const auto authority = extract_authority(trimmed);
     if (!authority) return key;
 #ifdef CCDB_WITH_GEOIP_AWARE_IP_SORTING
-    key.ip = parse_ip(*authority);
-    if (key.ip) return key;
+    if (database) {
+        key.ip = parse_ip(*authority);
+        if (key.ip) return key;
+    }
 #endif
     const auto parsed = extract_host_port(*authority);
     if (!parsed) {
@@ -617,18 +645,24 @@ static SortKey make_sort_key(const std::string& original)
     return key;
 }
 
-bool sort_url_if_fit(const std::string& a, const std::string& b) 
+bool sort_url_if_fit(const std::string& a, const std::string& b, const CityDatabase* database)
 {
-    const SortKey ka = make_sort_key(a);
-    const SortKey kb = make_sort_key(b);
+    thread_local tsl::hopscotch_map<std::string, bool> local_cache;
+    const auto hash = a + b;
+    if (const auto it = local_cache.find(hash); it != local_cache.end()) {
+        return it->second;
+    }
+
+    const SortKey ka = make_sort_key(a, database);
+    const SortKey kb = make_sort_key(b, database);
 
 #ifdef CCDB_WITH_GEOIP_AWARE_IP_SORTING
     if (ka.matched != kb.matched) return ka.matched;
     if (ka.ip.has_value() != kb.ip.has_value()) return ka.ip.has_value();
-    if (ka.ip) return ip_less(ka, kb);
+    if (ka.ip) return ip_less(ka, kb, *database);
 #endif
     // matched strings first; then domain-aware grouping; then tie-breakers
-    return std::make_tuple(
+    const auto result = std::make_tuple(
                !ka.matched,
                ka.registrable_reversed,
                ka.registrable_domain,
@@ -644,6 +678,8 @@ bool sort_url_if_fit(const std::string& a, const std::string& b)
                kb.port,
                kb.normalized_host,
                kb.original);
+    local_cache.emplace(hash, result);
+    return result;
 }
 
 } // namespace url_sort
