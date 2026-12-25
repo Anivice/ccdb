@@ -33,7 +33,7 @@ using bridge = httplib_communication_bridge;
 struct bridge::implementation {
     httplib::Client client;
     explicit implementation(const std::string &origin) : client(origin) {}
-    implementation(const std::string &path, int port) : client(path, port) {}
+    implementation(const std::string &path, const int port) : client(path, port) {}
 };
 
 bridge::httplib_communication_bridge(const std::string &origin, const options &settings)
@@ -78,16 +78,17 @@ bridge::httplib_communication_bridge(const std::string &origin, const options &s
         client.enable_server_certificate_verification(true);
     } else {
         client.enable_server_certificate_verification(true);
-#ifndef __WINDOWS_MSVC_BUILD__
         const auto path_prefix = getenv("PREFIX");
         static const std::string paths [] = {
             getenv("SSL_CERTIFICATE"),
+#ifndef __WINDOWS_MSVC_BUILD__
             path_prefix + "/etc/ssl/certs/ca-certificates.crt",
             path_prefix + "/etc/ssl/certs/ca-bundle.trust.crt",
             path_prefix + "/etc/ssl/cert.pem",
             path_prefix + "/etc/tls/cert.pem",
             path_prefix + "/etc/pki/ca-trust/extracted/openssl/ca-bundle.trust.crt",
             path_prefix + "/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem",
+#endif //__WINDOWS_MSVC_BUILD__
         };
         for (const auto &file : paths) {
             if (!file.empty() && std::filesystem::exists(file)) {
@@ -95,13 +96,12 @@ bridge::httplib_communication_bridge(const std::string &origin, const options &s
                 break;
             }
         }
-#endif
     }
 }
 
 bridge::~httplib_communication_bridge() = default;
 const char *bridge::version() noexcept { return CPPHTTPLIB_VERSION; }
-void bridge::stop() { impl_->client.stop(); }
+void bridge::stop() const { impl_->client.stop(); }
 
 bool bridge::header_less::operator()(const std::string &a, const std::string &b) const
 {
@@ -123,7 +123,7 @@ namespace {
     }
 }
 
-std::string httplib_communication_bridge::response::expect(int expected_status) &&
+std::string httplib_communication_bridge::response::expect(const int expected_status) &&
 {
     if (status != expected_status)
         throw std::runtime_error(std::to_string(status) + ": " + body);
@@ -138,7 +138,7 @@ std::ostream &operator<<(std::ostream &out, const httplib_communication_bridge::
     return out;
 }
 
-bridge::response bridge::get(const std::string &path, std::stop_token token, const headers &fields)
+bridge::response bridge::get(const std::string &path, std::stop_token token, const headers &fields) const
 {
     std::stop_callback cancel(token, [this] { stop(); });
     if (token.stop_requested()) throw transport_error("Request cancelled");
@@ -146,7 +146,7 @@ bridge::response bridge::get(const std::string &path, std::stop_token token, con
 }
 
 bridge::response bridge::get(const std::string &path, const headers &fields,
-                             const on_headers &inspect, const receiver &receive)
+                             const on_headers &inspect, const receiver &receive) const
 {
     return checked(impl_->client.Get(path, httplib::Headers(fields.begin(), fields.end()),
         [&](const httplib::Response &res) {
@@ -154,33 +154,27 @@ bridge::response bridge::get(const std::string &path, const headers &fields,
         }, receive));
 }
 
-bridge::response bridge::head(const std::string &path, const headers &fields)
-{
+bridge::response bridge::head(const std::string &path, const headers &fields) const {
     return checked(impl_->client.Head(path, httplib::Headers(fields.begin(), fields.end())));
 }
 
-bridge::response bridge::post(const std::string &path)
-{
+bridge::response bridge::post(const std::string &path) const {
     return checked(impl_->client.Post(path));
 }
 
-bridge::response bridge::put(const std::string &path)
-{
+bridge::response bridge::put(const std::string &path) const {
     return checked(impl_->client.Put(path));
 }
 
-bridge::response bridge::put_json(const std::string &path, const std::string &body)
-{
+bridge::response bridge::put_json(const std::string &path, const std::string &body) const {
     return checked(impl_->client.Put(path, body, "application/json"));
 }
 
-bridge::response bridge::patch_json(const std::string &path, const std::string &body)
-{
+bridge::response bridge::patch_json(const std::string &path, const std::string &body) const {
     return checked(impl_->client.Patch(path, body, "application/json"));
 }
 
-bridge::response bridge::remove(const std::string &path)
-{
+bridge::response bridge::remove(const std::string &path) const {
     return checked(impl_->client.Delete(path));
 }
 
@@ -205,7 +199,7 @@ void httplib_communication_bridge::read_lines(const std::string &path, std::stop
 }
 
 void httplib_communication_bridge::read_stream(const std::string &path, std::stop_token stop,
-    const receiver &receive)
+    const receiver &receive) const
 {
     auto &client = impl_->client;
 

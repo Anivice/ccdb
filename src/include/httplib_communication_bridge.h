@@ -48,7 +48,7 @@ public:
     httplib_communication_bridge(const std::string &origin, const options &settings);
     ~httplib_communication_bridge();
     static const char *version() noexcept;
-    void stop();
+    void stop() const;
 
     struct header_less {
         bool operator()(const std::string &a, const std::string &b) const;
@@ -68,16 +68,16 @@ public:
     using receiver = std::function<bool(const char *, std::size_t)>;
     using on_headers = std::function<bool(const response &)>;
 
-    response get(const std::string &path, std::stop_token stop = {}, const headers &fields = {});
-    response get(const std::string &path, const headers &fields, const on_headers &inspect, const receiver &receive);
-    response head(const std::string &path, const headers &fields = {});
-    response post(const std::string &path);
-    response put(const std::string &path);
-    response put_json(const std::string &path, const std::string &body);
-    response patch_json(const std::string &path, const std::string &body);
-    response remove(const std::string &path);
+    response get(const std::string &path, std::stop_token stop = {}, const headers &fields = {}) const;
+    response get(const std::string &path, const headers &fields, const on_headers &inspect, const receiver &receive) const;
+    response head(const std::string &path, const headers &fields = {}) const;
+    response post(const std::string &path) const;
+    response put(const std::string &path) const;
+    response put_json(const std::string &path, const std::string &body) const;
+    response patch_json(const std::string &path, const std::string &body) const;
+    response remove(const std::string &path) const;
 
-    void read_stream(const std::string &path, std::stop_token stop, const receiver &receive);
+    void read_stream(const std::string &path, std::stop_token stop, const receiver &receive) const;
     void read_lines(const std::string &path, std::stop_token stop,
                     const std::function<void(const std::string &)> &on_line);
 };
