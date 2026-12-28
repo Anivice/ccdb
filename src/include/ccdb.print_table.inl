@@ -224,18 +224,18 @@ std::string ccdb::print_table(Titles && titles, Rows && data, const print_table_
                                       row_end, horizontal_offset, horizontal_limit, border_style);
         };
 
-        // Data rows
-        for (auto row = rows.begin(); row != rows.end(); ++row)
+        // Keep row_end absolute for styling, cell widths and the scrollbar.
+        auto row = rows.begin();
+        if (context.output_mode != output_mode_t::full_table && row_offset > 0)
+        {
+            row_end = std::min(row_offset, static_cast<int>(row_count));
+            std::ranges::advance(row, row_end);
+        }
+
+        for (; row != rows.end(); ++row)
         {
             if (context.output_mode != output_mode_t::full_table)
             {
-                // skip n elements
-                if (row_end < row_offset)
-                {
-                    row_end++;
-                    continue;
-                }
-
                 // last element on screen
                 if (row_end > row_offset && rendered_line_count >= (viewport_height - 1))
                 {

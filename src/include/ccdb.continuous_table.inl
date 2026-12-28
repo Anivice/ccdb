@@ -499,30 +499,56 @@ void ccdb::continuous_table(const int banner, const std::vector<bool>& do_col_hi
             if (lock_to_bottom) current_skip_lines_ = max_skip_lines_.load();
             FrameVisitEach(&compliment_data);
 
-            for (int i = 0; i < screen_refresh_interval_in_ms / 10; i++)
-            {
-                if (compliment_data.skip_frame
-                    || leading_spaces != leading_spaces_
+            const auto viewport_changed = [&] {
+                return leading_spaces != leading_spaces_
                     || current_skip_lines != current_skip_lines_
                     || right_click_y != -1
                     || mouse_y != mouse_y_
                     || mouse_x != mouse_x_
-                    || window_size_change
-                    || focus_to_highlight != focus_to_highlight_
+                    || window_size_change;
+            };
+
+            const auto table_action_pending = [&] {
+                return focus_to_highlight != focus_to_highlight_
                     || kill_connection != kill_connection_
                     || conn_show_detail != conn_show_detail_
-                    || local_sort_by_from_watcher != sort_by_from_watcher_
-                    || search_view.paste_unavailable || revision != search_view.revision || local_cursor_position != cursor_position
+                    || local_sort_by_from_watcher != sort_by_from_watcher_;
+            };
+
+            const auto search_changed = [&] {
+                return search_view.paste_unavailable
+                    || revision != search_view.revision
+                    || local_cursor_position != cursor_position
                     || local_str_len != search_content_buffer.get().size()
                     || local_show_search != show_search
                     || search_focus_move != search_focus_move_
-                    || atm_focus != atm_focus_
+                    || atm_focus != atm_focus_;
+            };
+
+            const auto input_pending = [&] {
+                return local_space_pressed != space_pressed_
+                    || local_tab_suggestion != tab_suggestion_requested;
+            };
+
+            const auto notification_changed = [&] {
+                return state.notice_expired()
+                    || state.notification_view.pending();
+            };
+
+            const auto should_refresh = [&] {
+                return compliment_data.skip_frame
+                    || viewport_changed()
+                    || table_action_pending()
+                    || search_changed()
                     || !running
                     || skip_due_to_shrink
-                    || local_space_pressed != space_pressed_
-                    || local_tab_suggestion != tab_suggestion_requested
-                    || state.notice_expired() || state.notification_view.pending()
-                )
+                    || input_pending()
+                    || notification_changed();
+            };
+
+            for (int i = 0; i < screen_refresh_interval_in_ms / 10; i++)
+            {
+                if (should_refresh())
                 {
                     if (window_size_change || (ENABLE_CLEAR_ON_SHRINK && skip_due_to_shrink
                             && contentSize <= static_cast<std::size_t>(window_frame_size)))
