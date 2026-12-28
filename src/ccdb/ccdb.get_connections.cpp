@@ -159,7 +159,6 @@ void ccdb::ccdb::get_connections(const std::vector<std::string>& command_vector)
     std::vector < std::string > title_this_session;
     bool pause_update = false;
     bool view_changed = false;
-    bool values_current = false;
     decltype(filter_patterns) closed_filters;
     bool closed_reverse_filter = false;
     std::vector<int> closed_sort;
@@ -171,7 +170,79 @@ void ccdb::ccdb::get_connections(const std::vector<std::string>& command_vector)
     using ArgsCopyScope = const ScopeType &;
     bool sorted_already = false;
     auto before = std::chrono::system_clock::now() - std::chrono::seconds(2);
-    std::vector < std::vector < std::string > > table_vals;
+    std::vector<std::vector<std::string>> table_vals;
+    struct row_state {
+        std::size_t index;
+        uint64_t downloaded, uploaded, download_speed, upload_speed, elapsed;
+    };
+    tsl::hopscotch_map<std::string, row_state> row_by_id;
+
+    // Keep the previous frame only. Match by ID across sorts, then compare
+    // the final text so padding, GeoIP labels and formatted counters all count.
+    const auto update_values = [&](print_table_context_t::width_cache_t & cache) {
+        const auto columns = get_conn_titles.size();
+        decltype(table_vals) next;
+        decltype(row_by_id) next_by_id;
+        std::vector<uint32_t> widths;
+        std::vector<uint32_t> maxima(columns, 0);
+        next.reserve(connections_filtered.size());
+        next_by_id.reserve(connections_filtered.size());
+        widths.resize(connections_filtered.size() * columns);
+
+        for (const auto & connection : connections_filtered)
+        {
+            const auto & c = connection.connection_data;
+            const auto & id = c.metadata.connectionID;
+            const auto old = row_by_id.find(id);
+            const auto * previous = old != row_by_id.end() && cache.measured ? &old->second : nullptr;
+            const row_state current{next.size(), c.totalDownloadedBytes, c.totalUploadedBytes,
+                                    c.downloadSpeed, c.uploadSpeed, c.timeElapsedSinceConnectionEstablished};
+            next_by_id.emplace(id, current);
+            auto & cells = next.emplace_back(previous ? std::move(table_vals[previous->index])
+                                                      : std::vector<std::string>(columns));
+            const auto set_cell = [&](std::size_t index, const std::string & text) {
+                uint32_t width;
+                if (previous && cells[index] == text) {
+                    width = cache.value_screen_widths[previous->index * columns + index];
+                } else {
+                    cells[index] = text;
+                    width = static_cast<uint32_t>(table_detail::display_width(text));
+                }
+                widths[current.index * columns + index] = width;
+                maxima[index] = std::max(maxima[index], width);
+            };
+            const auto set_number = [&](std::size_t index, uint64_t row_state::* field, auto format) {
+                if (previous && previous->*field == current.*field)
+                    set_cell(index, cells[index]);
+                else
+                    set_cell(index, format(current.*field));
+            };
+#ifdef CCDB_WITH_GEOIP_AWARE_IP_SORTING
+            if (!connection.geoip_label.empty())
+                set_cell(0, connection.geoip_label + " " + c.host);
+            else
+#endif
+                set_cell(0, c.host);
+            set_cell(1, c.processName);
+            set_number(2, &row_state::downloaded, value_to_size);
+            set_number(3, &row_state::uploaded, value_to_size);
+            set_number(4, &row_state::download_speed, value_to_speed);
+            set_number(5, &row_state::upload_speed, value_to_speed);
+            set_cell(6, c.ruleName);
+            set_number(7, &row_state::elapsed, second_to_human_readable);
+            set_cell(8, c.src);
+            set_cell(9, c.destination);
+            set_cell(10, c.networkType);
+            set_cell(11, c.chainName);
+        }
+        table_vals.swap(next);
+        row_by_id.swap(next_by_id);
+        cache.value_screen_widths.swap(widths);
+        cache.snapshot_maxima.swap(maxima);
+        cache.snapshot_rows = true;
+        cache.measured = true;
+    };
+
     bool show_only_closed_connection_view = false;
     int closed_connection_view_max_size = max_closed_connection_count;
     int last_mouse_scrolling_vex = 0;
@@ -557,9 +628,6 @@ void ccdb::ccdb::get_connections(const std::vector<std::string>& command_vector)
             if (view_changed || (database_ready && show_only_closed_connection_view)) update_view(data_);
             if (database_ready || !sorted_already)
             {
-                values_current = false;
-                data_->width_cache.snapshot_rows = show_only_closed_connection_view;
-                data_->width_cache.measured = false;
                 if (show_only_closed_connection_view) {
                     closed_sort = sort_by_final;
                     closed_reverse_sort = sort_reverse;
@@ -568,7 +636,6 @@ void ccdb::ccdb::get_connections(const std::vector<std::string>& command_vector)
                 if (database_ready) {
                     data_->show_info(sprint("GeoIP sorting enabled."), "INFO");
                 }
-                sorted_already = true; // skip sort if no updates
                 pad_host(connections_filtered);
                 pad_src(connections_filtered);
 
@@ -578,6 +645,8 @@ void ccdb::ccdb::get_connections(const std::vector<std::string>& command_vector)
                     sort_by_local = sort_by_global;
                     reverse_sort_local = sort_reverse;
                 }
+                update_values(data_->width_cache);
+                sorted_already = true;
             }
 
             return ScopeType{connections_filtered.begin(), connections_filtered.end()};
@@ -685,28 +754,33 @@ void ccdb::ccdb::get_connections(const std::vector<std::string>& command_vector)
             search_editor::Clipboard::copy(row->connection_data.metadata.raw_json);
             return true;
         },
-        [this, &title_this_session, &sort_by_local]()->StringScopeType
+        [this, &title_this_session, &sort_by_local, &show_only_closed_connection_view]()->StringScopeType
         {
             title_this_session.clear();
             int index_title = 0;
             std::ranges::for_each(get_conn_titles, [&](const std::string & title)
             {
-                switch (index_title) {
-                    case 2: // DL
-                        title_this_session.emplace_back(title + " [" + value_to_size(backend_instance.get_total_downloaded_bytes()) + "]");
-                        break;
-                    case 3: // UP
-                        title_this_session.emplace_back(title + " [" + value_to_size(backend_instance.get_total_uploaded_bytes()) + "]");
-                        break;
-                    case 4: // DL Speed
-                        title_this_session.emplace_back(title + " [" + value_to_speed(backend_instance.get_current_download_speed()) + "]");
-                        break;
-                    case 5: // UP Speed
-                        title_this_session.emplace_back(title + " [" + value_to_speed(backend_instance.get_current_upload_speed()) + "]");
-                        break;
-                    default:
-                        title_this_session.emplace_back(title);
-                        break;
+                if (!show_only_closed_connection_view)
+                {
+                    switch (index_title) {
+                        case 2: // DL
+                            title_this_session.emplace_back(title + " [" + value_to_size(backend_instance.get_total_downloaded_bytes()) + "]");
+                            break;
+                        case 3: // UP
+                            title_this_session.emplace_back(title + " [" + value_to_size(backend_instance.get_total_uploaded_bytes()) + "]");
+                            break;
+                        case 4: // DL Speed
+                            title_this_session.emplace_back(title + " [" + value_to_speed(backend_instance.get_current_download_speed()) + "]");
+                            break;
+                        case 5: // UP Speed
+                            title_this_session.emplace_back(title + " [" + value_to_speed(backend_instance.get_current_upload_speed()) + "]");
+                            break;
+                        default:
+                            title_this_session.emplace_back(title);
+                            break;
+                    }
+                } else {
+                    title_this_session.emplace_back(title);
                 }
 
                 if (!sort_by_local.empty() && index_title == sort_by_local.front()) {
@@ -719,37 +793,8 @@ void ccdb::ccdb::get_connections(const std::vector<std::string>& command_vector)
 
             return {title_this_session.begin(), title_this_session.end()};
         },
-        [&table_vals, &values_current](const auto & current_frame)->
-            std::pair<decltype(table_vals)::const_iterator, decltype(table_vals)::const_iterator>
-        {
-            if (values_current) return {table_vals.begin(), table_vals.end()};
-            table_vals.clear();
-            table_vals.reserve(current_frame.second - current_frame.first);
-            std::for_each(current_frame.first, current_frame.second, [&](const auto & connection)
-            {
-                table_vals.emplace_back(std::vector{
-#ifdef CCDB_WITH_GEOIP_AWARE_IP_SORTING
-                    connection.geoip_label.empty() ? connection.connection_data.host
-                        : connection.geoip_label + " " + connection.connection_data.host,
-#else
-                    connection.connection_data.host,
-#endif
-                    connection.connection_data.processName,
-                    value_to_size(connection.connection_data.totalDownloadedBytes),
-                    value_to_size(connection.connection_data.totalUploadedBytes),
-                    value_to_speed(connection.connection_data.downloadSpeed),
-                    value_to_speed(connection.connection_data.uploadSpeed),
-                    connection.connection_data.ruleName,
-                    second_to_human_readable(connection.connection_data.timeElapsedSinceConnectionEstablished),
-                    connection.connection_data.src,
-                    connection.connection_data.destination,
-                    connection.connection_data.networkType,
-                    connection.connection_data.chainName,
-                });
-            });
-
-            values_current = true;
-            return {table_vals.begin(), table_vals.end()};
+        [&table_vals](const ScopeType &) {
+            return std::pair{table_vals.cbegin(), table_vals.cend()};
         },
         [this, &sort_by_local, &reverse_sort_local](session_compliment_data_t *)
         {
