@@ -567,12 +567,14 @@ void ccdb::continuous_table(const int banner, const std::vector<bool>& do_col_hi
 
             // Resolve the click before ReturnContent refreshes or reorders the displayed rows.
             const int clicked = right_click_y.exchange(-1);
-            const int header_rows = 5 + banner + banner_lines;
-            if (line_size >= 10 && col_size >= 4 && !skip_due_to_shrink && !window_size_change &&
-                clicked > header_rows && clicked < line_size - 1) {
+            if (const int header_rows = 5 + banner + banner_lines;
+                line_size >= 10 && col_size >= 4 && !skip_due_to_shrink && !window_size_change &&
+                clicked > header_rows && clicked < line_size - 1)
+            {
                 const int first = std::min(requested_offset, max_skip_lines_.load());
-                const auto index = first + clicked - header_rows - 1;
-                if (index >= 0 && index < static_cast<int>(contentSize)) {
+                if (const auto index = first + clicked - header_rows - 1;
+                    index >= 0 && index < static_cast<int>(contentSize))
+                {
                     const auto row = std::ranges::next(content.first, index, content.second);
                     if (row != content.second) {
                         set_active_focus(HashContent(*row));
