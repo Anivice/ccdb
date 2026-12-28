@@ -131,6 +131,7 @@ void ccdb::ccdb::get_log()
                 }
 
                 const auto len_before_resize = log_local_incrimination.size();
+                data->width_cache.rows_prepended(len_before_resize - old_size);
                 if (logPullerNoFilter.size() > max_log_size) logPullerNoFilter.resize(max_log_size);
                 if (log_local_incrimination.size() > max_log_size) log_local_incrimination.resize(max_log_size);
                 const auto len_after_resize = log_local_incrimination.size();

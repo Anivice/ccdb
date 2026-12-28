@@ -53,6 +53,7 @@ void ccdb::continuous_table(const int banner, const std::vector<bool>& do_col_hi
     std::atomic_bool window_size_change = false;
     continuous_table_state_t state;
     for (const auto & name : local_commands | std::views::keys) state.local_names.push_back(name);
+    print_table_context_t::width_cache_t width_cache;
     session_compliment_data_t compliment_data = {
         .leading_spaces_ = &leading_spaces_,
         .max_leading_spaces_ = &max_leading_spaces_,
@@ -60,6 +61,7 @@ void ccdb::continuous_table(const int banner, const std::vector<bool>& do_col_hi
         .max_skip_lines_ = &max_skip_lines_,
         .sort_by_from_watcher = &sort_by_from_watcher_,
         .skip_frame = false,
+        .width_cache = width_cache,
         .show_info = [&state](std::string_view message, std::string_view level) {
             state.show_info(message, level);
         }
@@ -81,7 +83,6 @@ void ccdb::continuous_table(const int banner, const std::vector<bool>& do_col_hi
     int64_t vector_size_last_time = -1;
     uint64_t frame_index = 0;
     NotificationType < frame_data_t > frame_data;
-    print_table_context_t::width_cache_t width_cache;
     int skip_lines_before = current_skip_lines_;
     auto watcher_ = watcher.make_status_watcher();
 

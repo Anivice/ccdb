@@ -104,6 +104,18 @@ namespace ccdb
             std::vector<uint32_t> column_widths;
             std::vector<int> line_widths;
             std::vector<int> trimmed_line_widths;
+
+            // Opt in only for fixed titles and immutable rows prepended at the
+            // front and evicted from the back. Accumulate across skipped frames.
+            bool prepend_only = false;
+            std::size_t pending_rows = 0;
+            bool measured = false;
+
+            void rows_prepended(std::size_t count)
+            {
+                prepend_only = true;
+                pending_rows += count;
+            }
         };
         width_cache_t * width_cache = nullptr; // Reuse numeric/clipping buffers; never retain source strings.
 

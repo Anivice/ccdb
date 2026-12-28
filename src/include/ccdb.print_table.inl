@@ -10,32 +10,55 @@ namespace table_detail {
         const auto row_count = static_cast<std::size_t>(std::ranges::distance(rows));
         auto & title_screen_widths = width_cache.title_screen_widths;
         auto & column_widths = width_cache.column_widths;
-        title_screen_widths.resize(column_count);
-        column_widths.resize(column_count);
-        std::size_t title_index = 0;
-        for (auto title = column_titles.begin(); title != column_titles.end(); ++title, ++title_index)
-        {
-            const int title_width = display_width(text(*title));
-            title_screen_widths[title_index] = title_width;
-            column_widths[title_index] = static_cast<uint32_t>(title_width);
+        auto & value_screen_widths = width_cache.value_screen_widths;
+        const auto value_count = row_count * column_count;
+        const auto added = std::min(width_cache.pending_rows, row_count);
+        const auto retained = (row_count - added) * column_count;
+        const bool reuse = width_cache.prepend_only && width_cache.measured
+            && column_widths.size() == column_count && retained <= value_screen_widths.size();
+        if (reuse && added == 0 && value_count == value_screen_widths.size()) return;
+
+        // A failed measurement must force a full rebuild on the next frame.
+        width_cache.measured = false;
+        const bool trimmed = reuse && retained < value_screen_widths.size();
+        if (reuse) {
+            value_screen_widths.resize(retained);
+            value_screen_widths.insert(value_screen_widths.begin(), added * column_count, 0);
+        } else {
+            value_screen_widths.resize(value_count);
         }
 
-        const auto value_count = row_count * column_count;
-        auto & value_screen_widths = width_cache.value_screen_widths;
-        value_screen_widths.resize(value_count);
+        if (!reuse || trimmed)
+        {
+            title_screen_widths.resize(column_count);
+            column_widths.resize(column_count);
+            std::size_t title_index = 0;
+            for (auto title = column_titles.begin(); title != column_titles.end(); ++title, ++title_index)
+            {
+                const int title_width = display_width(text(*title));
+                title_screen_widths[title_index] = title_width;
+                column_widths[title_index] = static_cast<uint32_t>(title_width);
+            }
+        }
+
+        const auto measure_count = reuse ? added : row_count;
+        auto row = rows.begin();
         std::size_t value_index = 0;
-        for (auto row = rows.begin(); row != rows.end(); ++row)
+        for (std::size_t i = 0; i < measure_count; ++i, ++row)
         {
             auto cell = std::ranges::begin(*row);
             for (std::size_t index = 0; index < column_count; ++index, ++cell)
             {
                 const auto cell_width = static_cast<uint32_t>(display_width(text(*cell)));
-                value_screen_widths[value_index] = cell_width;
-                if (auto & current_width = column_widths[index]; current_width < cell_width) {
-                    current_width = cell_width;
-                }
-                ++value_index;
+                value_screen_widths[value_index++] = cell_width;
+                column_widths[index] = std::max(column_widths[index], cell_width);
             }
+        }
+
+        // An evicted row may have held the maximum. Only revisit numeric widths.
+        while (trimmed && value_index < value_count) {
+            for (auto & width : column_widths)
+                width = std::max(width, value_screen_widths[value_index++]);
         }
 
         // Preserve the original title-based width semantics (including duplicate
@@ -53,6 +76,8 @@ namespace table_detail {
                 }
             }
         }
+        width_cache.pending_rows = 0;
+        width_cache.measured = width_cache.prepend_only;
     }
 
 }

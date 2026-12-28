@@ -367,6 +367,7 @@ namespace ccdb
             const std::atomic_int * max_skip_lines_;
             std::atomic_int * sort_by_from_watcher;
             bool skip_frame;
+            print_table_context_t::width_cache_t & width_cache;
             std::function<void(std::string_view, std::string_view)> show_info;
         };
         template < typename ContainerType, typename ScopeType >
