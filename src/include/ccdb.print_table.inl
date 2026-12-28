@@ -12,6 +12,8 @@ namespace table_detail {
         auto & column_widths = width_cache.column_widths;
         auto & value_screen_widths = width_cache.value_screen_widths;
         const auto value_count = row_count * column_count;
+        const bool reuse_snapshot = width_cache.snapshot_rows && width_cache.measured
+            && width_cache.snapshot_maxima.size() == column_count && value_screen_widths.size() == value_count;
         const auto added = std::min(width_cache.pending_rows, row_count);
         const auto retained = (row_count - added) * column_count;
         const bool reuse = width_cache.prepend_only && width_cache.measured
@@ -41,7 +43,10 @@ namespace table_detail {
             }
         }
 
-        const auto measure_count = reuse ? added : row_count;
+        // Live headers can grow or shrink independently of the sorted data.
+        auto & maxima = width_cache.snapshot_rows ? width_cache.snapshot_maxima : column_widths;
+        if (width_cache.snapshot_rows && !reuse_snapshot) maxima.assign(column_count, 0);
+        const auto measure_count = reuse_snapshot ? 0 : (reuse ? added : row_count);
         auto row = rows.begin();
         std::size_t value_index = 0;
         for (std::size_t i = 0; i < measure_count; ++i, ++row)
@@ -51,8 +56,12 @@ namespace table_detail {
             {
                 const auto cell_width = static_cast<uint32_t>(display_width(text(*cell)));
                 value_screen_widths[value_index++] = cell_width;
-                column_widths[index] = std::max(column_widths[index], cell_width);
+                maxima[index] = std::max(maxima[index], cell_width);
             }
+        }
+        if (width_cache.snapshot_rows) {
+            for (std::size_t index = 0; index < column_count; ++index)
+                column_widths[index] = std::max(column_widths[index], maxima[index]);
         }
 
         // An evicted row may have held the maximum. Only revisit numeric widths.
@@ -77,7 +86,7 @@ namespace table_detail {
             }
         }
         width_cache.pending_rows = 0;
-        width_cache.measured = width_cache.prepend_only;
+        width_cache.measured = width_cache.prepend_only || width_cache.snapshot_rows;
     }
 
 }

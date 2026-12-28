@@ -105,6 +105,10 @@ namespace ccdb
             std::vector<int> line_widths;
             std::vector<int> trimmed_line_widths;
 
+            // A sorted snapshot can keep its data widths while live titles change.
+            bool snapshot_rows = false;
+            std::vector<uint32_t> snapshot_maxima;
+
             // Opt in only for fixed titles and immutable rows prepended at the
             // front and evicted from the back. Accumulate across skipped frames.
             bool prepend_only = false;

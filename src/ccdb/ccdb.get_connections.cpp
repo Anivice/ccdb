@@ -159,6 +159,11 @@ void ccdb::ccdb::get_connections(const std::vector<std::string>& command_vector)
     std::vector < std::string > title_this_session;
     bool pause_update = false;
     bool view_changed = false;
+    bool values_current = false;
+    decltype(filter_patterns) closed_filters;
+    bool closed_reverse_filter = false;
+    std::vector<int> closed_sort;
+    bool closed_reverse_sort = false;
 
     std::vector<int> sort_by_local;
     bool reverse_sort_local = sort_reverse;
@@ -378,6 +383,10 @@ void ccdb::ccdb::get_connections(const std::vector<std::string>& command_vector)
         view_changed = false;
         const auto old_size = connections_filtered.size();
         connections_filtered.clear();
+        if (show_only_closed_connection_view) {
+            closed_filters = filter_patterns;
+            closed_reverse_filter = reverse_filter_list;
+        }
         if (closed_connection_frame.size() > closed_connection_view_max_size)
         {
             const auto & map_closed = closed_connection_frame | std::views::values;
@@ -406,6 +415,16 @@ void ccdb::ccdb::get_connections(const std::vector<std::string>& command_vector)
 
     };
 
+    const auto close_connection = [this](const connection_frame_t & row) {
+        const auto & connection = row.connection_data;
+        try {
+            if (!backend_instance.close_connection(connection.metadata.connectionID))
+                print<is_error>("Cannot delete connection ", connection.host, "\n");
+        } catch (const std::exception & e) {
+            print<is_error>("Cannot delete connection ", e.what(), "\n");
+        }
+    };
+
     connection_frame_t focused_snapshot;
     std::vector<std::string> normal_banner, event_banner;
     OverrideColorType row_colors;
@@ -425,12 +444,7 @@ void ccdb::ccdb::get_connections(const std::vector<std::string>& command_vector)
                 return {};
             }},
             {"closeOnScreen", [&](ArgsCopyScope page, CommandVectorType, const auto *) -> String {
-                if (show_only_closed_connection_view) return {};
-                for (auto it = page.first; it != page.second; ++it) {
-                    const auto & connection = it->connection_data;
-                    if (!it->connection_is_closed && !backend_instance.close_connection(connection.metadata.connectionID))
-                        print<is_error>("Failed to close connection ", connection.host, "\n");
-                }
+                std::for_each(page.first, page.second, close_connection);
                 return {};
             }},
             {"pause", [&](ArgsCopyScope, CommandVectorType, const auto *) {
@@ -503,8 +517,12 @@ void ccdb::ccdb::get_connections(const std::vector<std::string>& command_vector)
             if (std::chrono::duration_cast<std::chrono::milliseconds>(now - before).count() > 500 && !pause_update)
             {
                 before = now;
+                // Poll live connections even while reading history. Closed records
+                // are immutable, and refresh_frame only inserts (before trimming).
+                const auto history_size = closed_connection_frame.size();
                 refresh_frame();
-                view_changed = true;
+                if (!show_only_closed_connection_view || history_size != closed_connection_frame.size())
+                    view_changed = true;
             }
             else
             {
@@ -513,8 +531,11 @@ void ccdb::ccdb::get_connections(const std::vector<std::string>& command_vector)
 #endif
             }
 
-            if (view_changed) update_view(data_);
-
+            if (show_only_closed_connection_view) {
+                if (closed_filters != filter_patterns || closed_reverse_filter != reverse_filter_list
+                    || closed_sort != sort_by_final || closed_reverse_sort != sort_reverse)
+                    view_changed = true;
+            }
             bool database_ready = false;
 #ifdef CCDB_WITH_GEOIP_AWARE_IP_SORTING
             // Poll only between sorts. All comparisons in a pass use the same database.
@@ -532,8 +553,17 @@ void ccdb::ccdb::get_connections(const std::vector<std::string>& command_vector)
                 }
             }
 #endif
+            // Rebuild from the unpadded originals when the history order changes.
+            if (view_changed || (database_ready && show_only_closed_connection_view)) update_view(data_);
             if (database_ready || !sorted_already)
             {
+                values_current = false;
+                data_->width_cache.snapshot_rows = show_only_closed_connection_view;
+                data_->width_cache.measured = false;
+                if (show_only_closed_connection_view) {
+                    closed_sort = sort_by_final;
+                    closed_reverse_sort = sort_reverse;
+                }
                 sort(connections_filtered, sort_by_final, database.get());
                 if (database_ready) {
                     data_->show_info(sprint("GeoIP sorting enabled."), "INFO");
@@ -647,13 +677,9 @@ void ccdb::ccdb::get_connections(const std::vector<std::string>& command_vector)
                 pager(color_json(matched_connection->connection_data.metadata.raw_json));
             }
         },
-        [this, &show_only_closed_connection_view](const connection_frame_t * matched_connection)
+        [&close_connection](const connection_frame_t * matched_connection)
         {
-            if (matched_connection && !show_only_closed_connection_view) {
-                try {
-                    (void)backend_instance.close_connection(matched_connection->connection_data.metadata.connectionID);
-                } catch (...) { }
-            }
+            if (matched_connection) close_connection(*matched_connection);
         },
         [](const connection_frame_t *row)->bool {
             search_editor::Clipboard::copy(row->connection_data.metadata.raw_json);
@@ -693,9 +719,10 @@ void ccdb::ccdb::get_connections(const std::vector<std::string>& command_vector)
 
             return {title_this_session.begin(), title_this_session.end()};
         },
-        [&table_vals](const auto & current_frame)->
+        [&table_vals, &values_current](const auto & current_frame)->
             std::pair<decltype(table_vals)::const_iterator, decltype(table_vals)::const_iterator>
         {
+            if (values_current) return {table_vals.begin(), table_vals.end()};
             table_vals.clear();
             table_vals.reserve(current_frame.second - current_frame.first);
             std::for_each(current_frame.first, current_frame.second, [&](const auto & connection)
@@ -721,6 +748,7 @@ void ccdb::ccdb::get_connections(const std::vector<std::string>& command_vector)
                 });
             });
 
+            values_current = true;
             return {table_vals.begin(), table_vals.end()};
         },
         [this, &sort_by_local, &reverse_sort_local](session_compliment_data_t *)
