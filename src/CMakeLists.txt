@@ -109,7 +109,9 @@ generate_from_resource_file(default_color_scheme_txt  "${CMAKE_SOURCE_DIR}/defau
 add_custom_command(
         OUTPUT "${CMAKE_BINARY_DIR}/lang.json"
         COMMAND "CMAKE_SOURCE_DIR=${CMAKE_SOURCE_DIR}" "${CMAKE_SOURCE_DIR}/script/gen_add_help.sh" "${CMAKE_SOURCE_DIR}/lang.json" "${CMAKE_BINARY_DIR}/lang.json"
-        DEPENDS "${CMAKE_SOURCE_DIR}/lang.json"
+        DEPENDS "${CMAKE_SOURCE_DIR}/lang.json" "${CMAKE_SOURCE_DIR}/script/gen_add_help.sh"
+                "${CMAKE_SOURCE_DIR}/additional_help/additional_help.en.txt"
+                "${CMAKE_SOURCE_DIR}/additional_help/additional_help.zh_CN.txt"
         VERBATIM
 )
 set(HelpLangs)

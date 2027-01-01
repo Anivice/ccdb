@@ -28,7 +28,7 @@
         proxy               (Proxy list),
         # < connection        (Active connections): [NONE] >,
         < connections       (Active connections):
-            < hide          (Hide the column):
+            < hide          (Hide columns):
                                         0   (Host),
                                         1   (Process),
                                         2   (DL),
@@ -46,10 +46,10 @@
         < memory (Backend memory usage):
             < info (Backend memory info): [NONE] >,
             < pprof (Get backend pprof):
-                heap (Current living objects),
+                heap (Live heap objects),
                 allocs (Allocation profile since start),
                 goroutine (Current goroutine stacks),
-                threadcreate (OS thread stacks),
+                threadcreate (Stack traces for OS thread creation),
                 block(Stack traces that led to blocking on synchronization primitives),
                 mutex(Stack traces of holders of contended mutexes),
                 profile (CPU profile),
@@ -61,11 +61,11 @@
         mode                (Proxy mode),
         log                 (Active backend logs),
         vecGroupProxy       (Vector proxy groups),
-        filter              (Currently recorded filter),
+        filter              (Current filters),
         config              (Get current backend config in JSON),
-        filter_reverse      (Filter reverse status),
-        sort_reverse        (Sorting reverse status),
-        sort_by             (Sorting column),
+        filterReverse      (Filter reverse status),
+        sortReverse        (Sorting reverse status),
+        sortBy             (Sorting column),
         < latencyHistory    (Backend latency history): [ENDPOINTS...] >,
         loglevel            (Backend log level),
         rules               (Backend rule list),
@@ -73,11 +73,11 @@
         providerRules       (Provider rules),
     >,
     < set (Set parameters): < mode          (Proxy mode):           global (Global mode), rule (Rule mode), direct (Direct mode) >,
-                            < vgroup        (Switch proxy group by vector): [VGROUP] (Group vector number), [VPROXY] (Proxy vector number) >,
-                            < chain_parser  (Chain parser):         on (Expand `get connection`'s column 11 chain parser),
-                                                                    off (No expansion of `get connection`'s column 11 chain parser)
+                            < vgroup        (Switch proxy group by vector): [VGROUP] (Group index), [VPROXY] (Proxy index) >,
+                            < chain_parser  (Chain parser):         on (Expand proxy chains in column 11 of `get connections`),
+                                                                    off (Keep proxy chains collapsed in column 11 of `get connections`)
                             >,
-                            < sort_by       (Sort by column):
+                            < sortBy       (Sort by column):
                                                                     0 (Host),
                                                                     1 (Process),
                                                                     2 (DL),
@@ -91,7 +91,7 @@
                                                                     10 (Type),
                                                                     11 (Chains),
                             >,
-                            < filter        (get connections/logs filter pattern):
+                            < filter        (Filter connections or logs by column and regular expression):
                                                                     0 (Host),
                                                                     1 (Process),
                                                                     6 (Rules),
@@ -102,8 +102,8 @@
                                                                     12 (Log level),
                                                                     13 (Log content),
                             >, # set filter [INDEX] [PATTERN], pattern cannot be auto completed, so it's simply ignored
-                            < sort_reverse  (Reverse sorting):      on (reverse), off (no reverse) >,
-                            < filter_reverse (Reverse filter):      on (reverse), off (no reverse) >,
+                            < sortReverse  (Reverse sorting):      on (reverse), off (no reverse) >,
+                            < filterReverse (Reverse filter):      on (reverse), off (no reverse) >,
                             port        (Mihomo http proxy port),
                             socksport   (Mihomo socks5 proxy port),
                             redirport   (Mihomo redirect port),
@@ -114,24 +114,24 @@
                             logSize     (Log buffer size),
     >,
     < closeConnections (Close all connections): [NONE] >,
-    < clearFilter (Clear get connection/log filtering patterns): [NONE] >,
-    < nload (nload-like connection speed monitoring): logcat (Show last three logs instead of top three speed connections) >,
+    < clearFilter (Clear connection and log filters): [NONE] >,
+    < nload (nload-like connection speed monitoring): logcat (Show the latest three log entries in place of the top three connections by speed) >,
     < reset (Reset terminal mode): [NONE] >,
     < apply (Apply JSON config to backend): [NONE] >,
     < ? (Print help): [NONE] >,
     < mapProxyChain (Map out current proxy chain): [NONE] >,
-    < ccdbrc (Print an example version of the ~/.ccdbrc): [NONE] >,
+    < ccdbrc (Show a sample ~/.ccdbrc): [NONE] >,
     < [ALIAS]: [ALIAS_ARGUMENT...] >,
     < clearLogs (Clear logs in the cache): [NONE] >,
     < restartContinuousUpdates (Restart background continuous update workers): [NONE] >,
-    < upgrade (Upgrade backend):
+    < upgrade (Upgrade CCDB or backend components):
         < core (Upgrade core): release, alpha >,
         < geo (Upgrade geoip): [NONE] >,
         < providerRules (Upgrade provider rules) : [NONE] >,
-        < self (CCDB) : [NONE] >,
+        < self (Upgrade ccdb) : [NONE] >,
     >,
     < restart (Restart backend): [NONE] >,
-    < flush (Flush fake-ip cache): [NONE] >,
+    < flush (Flush Fake-IP and DNS caches): [NONE] >,
     < reload (Reload configuration): [NONE] >, # reload configuration, can be provided by `reload [PATH]`
     < gc (Perform garbage collection for backend): [NONE] >,
     < storage (Backend storage): store (store data), retrieve (retrieve data), delete (delete data) >, # 1> store #name

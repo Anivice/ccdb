@@ -1,6 +1,6 @@
 Environment:
   Locale:
-    LANG: Select the additional-help language. `zh_CN` (optionally followed by an encoding such as `.UTF-8`)
+    LANG: Select the interface and help language. `zh_CN` (optionally followed by an encoding such as `.UTF-8`)
           selects Simplified Chinese; all other values select English.
 
   Display and interaction:
@@ -18,9 +18,11 @@ Environment:
 REVERSE_MOUSE: `true` or `false` reverses/restores mouse-wheel scrolling and overrides
                `Global::ReverseMouse` from `~/.ccdbrc`.
 FOCUS_FOLLOW_MOUSE_SCROLLING: Set to `true` to move the focused row together with mouse-wheel scrolling.
-NO_0xFE0F_EXPAND_EMOJI: Set to `true` when the terminal treats U+FE0F as zero-width. ccdb otherwise counts
-                        U+FE0F as one extra cell. ccdb auto-selects a value for several known terminals
-                        when this variable is unset.
+NO_0xFE0F_EXPAND_EMOJI: Set to `true` if your terminal displays symbols such as Ⓜ️ in one cell even with
+                        U+FE0F. With `false`, ccdb counts these emoji as two cells. If unset, ccdb
+                        selects a default based on the terminal.
+CCDB_GEOIP_DB: In GeoIP builds, use a local city database (.mmdb) in place of the embedded database.
+               Standard sorting applies while the database loads or if loading fails.
 NO_HIGHLIGHTER_LINE_COLOR_CODE: Set to `true` to suppress the ANSI sequences used for focused and selected
                                 rows. This also removes the last visual indication of row focus/selection
                                 when COLOR disables ordinary colors.
@@ -67,7 +69,7 @@ SHOW_INPUT_TRACE: Set to `true` to print raw and encoded interactive key sequenc
     CCDB: The full ccdb invocation. It is exported for child shell pipelines and is not read as a startup
           setting.
 
-Interactive Table Controls (`get connections` and `get log`):
+Interactive Table Controls (`get connections`, `get log`, and `get rules`):
   Outside the search/command input:
     q / Q, Ctrl+C: Leave the table.
        Mouse click: Focus a row. Clicking the left or bottom scroll indicator jumps to that position.
@@ -89,7 +91,11 @@ Interactive Table Controls (`get connections` and `get log`):
             Up/Down: Browse submitted searches and commands in this table session. Down past the newest
                      entry restores the unfinished input. Empty or cancelled input is not saved.
    Backspace/Delete: Delete text around the input cursor.
-                Tab: Complete or cycle `:` command names in `get connections`.
+                Tab: Complete a command or argument, or cycle through suggestions.
+
+  Prefix a table command or ccdb command with `:`. Commands run non-interactively with shell commands
+  and pipes disabled (`$` and `|`). Standard output appears as information and standard error as errors.
+  Scroll command output with the arrow keys, Home, End, PageUp or PageDown. Press Esc to dismiss it.
 
   Search text is a case-sensitive ECMAScript regular expression matched against the concatenated displayed
   columns. It highlights matching text; it does not remove non-matching rows. Search navigation starts from
@@ -100,6 +106,7 @@ Interactive Table Controls (`get connections` and `get log`):
   Ctrl+C, Space, /, n/N, and search-editor keys are fixed.
 
 `get connections` Controls:
+       Right-click: Copy the connection JSON.
                  k: Close the focused connection.
                  p: Open the focused connection's raw Mihomo JSON through JQ (when available) and PAGER.
             F1-F12: Sort by columns 0-11. Press the key for the active sort column again to reverse order.
@@ -107,19 +114,20 @@ Interactive Table Controls (`get connections` and `get log`):
   Open the input with `/`, type one of the following commands (including the leading `:`), and press Enter:
     :hide LIST                 Hide columns for this table session. LIST accepts comma-separated indexes
                                and inclusive ranges, for example `0,2,4-6`.
-    :closeAll                  Close every backend connection.
-    :closeOnScreen             Close every connection in the current filtered table scope (not merely the
-                               rows visible in the current terminal viewport).
-    :filter COLUMN REGEX       Set an exclusion regex for a filterable column.
-    :filterReverse             Toggle filter semantics between excluding and retaining matches.
-    :clearFilters              Remove all active connection filters.
-    :reverseChainParser        Toggle proxy-chain parsing and rebuild the connection frame.
-    :pause / :resume           Pause or resume connection-frame updates.
-    :sort COLUMN               Sort by a numeric column index.
-    :sortReverse               Reverse the current sort order.
-    :switchView                Switch to closed connections view.
-    :setClosedConnectionBufferSpace     Set the buffer space holding closed connections. Default is 128.
-    :move vertical/horizontal (-)INT    Move INT number of character spaces vertically or horizontally. INT can be negative.
+    :closeOnScreen                    Close connections visible on the current page.
+    :closeHighlighted                 Close connections marked with Space across all filtered pages.
+    :closeConnections                 Close all backend connections.
+    :pause / :resume                  Pause or resume connection updates.
+    :switchView                       Toggle between live and closed connections.
+    :setClosedConnectionBufferSpace N Keep up to N closed connections. Use N <= 0 to restore 4096.
+    :move vertical N                  Scroll N rows. Negative values scroll up.
+    :move horizontal N                Scroll N cells. Negative values scroll left.
+    :set filter COLUMN REGEX          Set a regular expression for a filterable column.
+    :set filterReverse on|off         Keep matches when on and exclude matches when off.
+    :clearFilter                      Clear connection and log filters.
+    :set chain_parser on|off          Expand or collapse proxy chains.
+    :set sortBy COLUMN                Sort by column. Separate multiple columns with `/`, as in `0/1`.
+    :set sortReverse on|off           Enable or disable reverse sorting.
 
   Connection columns are: 0 Host, 1 Process, 2 Downloaded, 3 Uploaded, 4 Download speed, 5 Upload speed,
   6 Rule, 7 Time, 8 Source IP, 9 Destination IP, 10 Type, and 11 Chains. Filters are implemented for columns
@@ -127,12 +135,13 @@ Interactive Table Controls (`get connections` and `get log`):
 
 
 `get rules` Controls:
-    k: Enable/disable of the selected rule.
-       :disableAllMissedRules       Disable all rules with 0 hit.
+    k: Toggle the focused rule.
+       :disableAllMissedRules       Disable all rules with no hits.
        :enableAllRules              Enable all rules.
        :toggleHideAllDisabledRules  Hide or unhide disabled rules from the list.
 
 `get log` Controls:
+    Right-click: Copy the log message.
     p: Toggle log fetching between paused and running. Newest entries are shown at the top.
 
 `nload` Controls:

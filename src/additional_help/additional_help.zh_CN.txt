@@ -1,6 +1,6 @@
 环境变量:
   语言:
-    LANG: 选择附加帮助的语言。`zh_CN`（后面可以带`.UTF-8`等编码名称）选择简体中文；
+    LANG: 选择界面和帮助的语言。`zh_CN`（后面可以带`.UTF-8`等编码名称）选择简体中文；
           其他值均选择英文。
 
   显示与交互:
@@ -16,8 +16,10 @@
 REVERSE_MOUSE: `true`或`false`反转/恢复鼠标滚轮方向，并覆盖`~/.ccdbrc`中的
                `Global::ReverseMouse`。
 FOCUS_FOLLOW_MOUSE_SCROLLING: 设置为`true`时，使用鼠标滚轮滚动会同时移动当前焦点行。
-NO_0xFE0F_EXPAND_EMOJI: 若终端把U+FE0F当作零宽字符，请设置为`true`；否则ccdb会把U+FE0F计算为
-                        一个额外字符宽度。此变量未设置时，ccdb会为若干已知终端自动选择取值。
+NO_0xFE0F_EXPAND_EMOJI: 如果终端将 Ⓜ️ 等带 U+FE0F 的符号显示为一列，设为 `true` 可保留原宽度。
+                        设为 `false` 时，这类符号按两列计算。未设置时，ccdb 会识别部分终端并自动选择。
+CCDB_GEOIP_DB: 在支持 GeoIP 的版本中，指定本地城市数据库文件（.mmdb）以替代内置数据库。
+               数据库加载完成前或加载失败时使用常规排序。
 NO_HIGHLIGHTER_LINE_COLOR_CODE: 设置为`true`可禁止焦点行及选中行使用的ANSI序列。若COLOR同时禁用了
                                 普通色彩，行焦点和选择状态将不再有任何视觉标记。
 ENABLE_CLEAR_ON_SHRINK: 设置为`true`后，当交互表格内容缩短并可能遗留旧终端行时，清屏并重新绘制。
@@ -57,7 +59,7 @@ SHOW_INPUT_TRACE: 设置为`true`可把交互按键的原始序列及编码序�
   由ccdb导出:
     CCDB: 完整的ccdb启动命令。该变量会提供给子Shell管道使用，不会作为启动配置读取。
 
-交互表格通用操作（`get connections`及`get log`）:
+交互表格通用操作（`get connections`、`get log` 和 `get rules`）:
   不在搜索/命令输入框中时:
     q / Q、Ctrl+C: 退出表格。
           鼠标单击: 聚焦某一行；单击左侧或底部滚动指示区可跳转到相应位置。
@@ -79,7 +81,11 @@ SHOW_INPUT_TRACE: 设置为`true`可把交互按键的原始序列及编码序�
        Backspace/Delete: 删除输入光标前/后的文本。
               上/下方向键: 浏览本次表格会话中已提交的搜索和命令。在最新记录后按下方向键可恢复
                         尚未提交的输入。空输入和已取消的输入不会保存。
-                    Tab: 在`get connections`中补全或循环选择`:`命令名称。
+                    Tab: 补全命令和参数，或在候选项之间切换。
+
+  在输入框中键入 `:`，然后输入表格命令或 ccdb 命令。表格以非交互方式执行命令，禁用 Shell 命令
+  和管道（`$` 和 `|`）。标准输出显示为信息，标准错误显示为错误。在结果框中使用方向键、Home、
+  End、PageUp 和 PageDown 滚动，按 Esc 关闭。
 
   搜索文本是区分大小写的ECMAScript正则表达式，与拼接后的显示列进行匹配。搜索只高亮匹配文本，
   不会过滤掉不匹配的行。搜索导航从当前焦点行开始。
@@ -89,6 +95,7 @@ SHOW_INPUT_TRACE: 设置为`true`可把交互按键的原始序列及编码序�
   以及搜索编辑按键是固定的。
 
 `get connections`操作:
+              鼠标右键: 复制连接的 JSON。
                      k: 关闭焦点所在的连接。
                      p: 使用JQ（若可用）及PAGER打开焦点连接的Mihomo原始JSON。
                 F1-F12: 按第0-11列排序；再次按当前排序列对应的按键可反转顺序。
@@ -96,18 +103,20 @@ SHOW_INPUT_TRACE: 设置为`true`可把交互按键的原始序列及编码序�
   用`/`打开输入框，输入下列命令之一（包括开头的`:`），然后按Enter:
     :hide LIST                 在本次表格会话中隐藏指定列。LIST接受逗号分隔的索引及闭区间，
                                例如`0,2,4-6`。
-    :closeAll                  关闭后端中的全部连接。
-    :closeOnScreen             关闭当前已过滤表格范围内的全部连接（不只是当前终端视口内可见的行）。
-    :filter COLUMN REGEX       为可过滤列设置一个排除用正则表达式。
-    :filterReverse             在“排除匹配项”和“只保留匹配项”两种过滤语义之间切换。
-    :clearFilters              删除所有活动连接过滤器。
-    :reverseChainParser        切换代理链解析方式，并重建连接帧。
-    :pause / :resume           暂停或恢复连接帧更新。
-    :sort COLUMN               按数字列索引排序。
-    :sortReverse               反转当前排序顺序。
-    :switchView                切换到关闭连接页面。
-    :setClosedConnectionBufferSpace  设置关闭连接缓存大小。默认128个条目。
-    :move vertical/horizontal (-)INT 横向或纵向移动 INT 个字符。INT 可以为负数。
+    :closeOnScreen                    关闭当前屏幕上可见的连接。
+    :closeHighlighted                 关闭当前筛选结果中用空格标记的连接，包括其他页上的连接。
+    :closeConnections                 关闭后端的所有连接。
+    :pause / :resume                  暂停或恢复连接更新。
+    :switchView                       在实时连接和已关闭的连接之间切换。
+    :setClosedConnectionBufferSpace N 设置已关闭连接的缓存条数。默认 4096，N 小于等于 0 时恢复默认值。
+    :move vertical N                  纵向滚动 N 行，负数表示向上。
+    :move horizontal N                横向滚动 N 列字符，负数表示向左。
+    :set filter COLUMN REGEX          按列设置正则表达式筛选条件。
+    :set filterReverse on|off         开启时只保留匹配项，关闭时排除匹配项。
+    :clearFilter                      清除连接和日志的筛选条件。
+    :set chain_parser on|off          展开或折叠代理链。
+    :set sortBy COLUMN                按列排序。用 `/` 分隔多列，例如 `0/1`。
+    :set sortReverse on|off           开启或关闭反向排序。
 
   连接列为：0 主机、1 进程、2 已下载、3 已上传、4 下载速度、5 上传速度、6 规则、7 时间、
   8 源IP、9 目标IP、10 类型、11 代理链。列0、1、6、8、9、10、11实现了过滤。
@@ -120,6 +129,7 @@ SHOW_INPUT_TRACE: 设置为`true`可把交互按键的原始序列及编码序�
        :toggleHideAllDisabledRules  隐藏或显示禁用的规则。
 
 `get log`操作:
+    鼠标右键: 复制日志内容。
     p: 在暂停和继续拉取日志之间切换。最新日志显示在顶部。
 
 `nload`操作:

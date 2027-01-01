@@ -77,12 +77,12 @@
   {
     "en"    : "Define the link as follows:\n\n",
     "en_US" : "Define the link as follows:\n\n",
-    "zh_CN" : "按如下语法在~/.ccdbrc中定义订阅链接:\n\n"
+    "zh_CN" : "按以下格式设置订阅链接：\n\n"
   },
   {
     "en"    : "In the configuration file ~/.ccdbrc\n",
     "en_US" : "In the configuration file ~/.ccdbrc\n",
-    "zh_CN" : ""
+    "zh_CN" : "以上设置请写入配置文件 ~/.ccdbrc\n"
   },
   {
     "en"    : "Entry",
@@ -410,9 +410,9 @@
     "zh_CN" : "活跃的连接"
   },
   {
-    "en"    : "Hide the column",
-    "en_US" : "Hide the column",
-    "zh_CN" : "隐藏列表"
+    "en"    : "Hide columns",
+    "en_US" : "Hide columns",
+    "zh_CN" : "隐藏指定列"
   },
   {
     "en"    : "Use pager and pull the active connections once",
@@ -432,12 +432,12 @@
   {
     "en"    : "Vector proxy groups",
     "en_US" : "Vector proxy groups",
-    "zh_CN" : "代理向量表"
+    "zh_CN" : "代理组及节点编号"
   },
   {
-    "en"    : "Currently recorded filter",
-    "en_US" : "Currently recorded filter",
-    "zh_CN" : "目前的筛选器"
+    "en"    : "Current filters",
+    "en_US" : "Current filters",
+    "zh_CN" : "当前筛选条件"
   },
   {
     "en"    : "Subscription usage info",
@@ -492,17 +492,17 @@
   {
     "en"    : "Switch proxy group by vector",
     "en_US" : "Switch proxy group by vector",
-    "zh_CN" : "用向量表切换代理节点"
+    "zh_CN" : "按编号切换代理组中的节点"
   },
   {
-    "en"    : "Group vector number",
-    "en_US" : "Group vector number",
-    "zh_CN" : "代理类的向量名称"
+    "en"    : "Group index",
+    "en_US" : "Group index",
+    "zh_CN" : "代理组编号"
   },
   {
-    "en"    : "Proxy vector number",
-    "en_US" : "Proxy vector number",
-    "zh_CN" : "代理节点的向量名称"
+    "en"    : "Proxy index",
+    "en_US" : "Proxy index",
+    "zh_CN" : "节点编号"
   },
   {
     "en"    : "Chain parser",
@@ -512,12 +512,12 @@
   {
     "en"    : "Sort by column",
     "en_US" : "Sort by column",
-    "zh_CN" : "按哪一列排序"
+    "zh_CN" : "按列排序"
   },
   {
-    "en"    : "get connections/logs filter pattern",
-    "en_US" : "get connections/logs filter pattern",
-    "zh_CN" : "拉取活跃连接/日志使用的筛选器"
+    "en"    : "Filter connections or logs by column and regular expression",
+    "en_US" : "Filter connections or logs by column and regular expression",
+    "zh_CN" : "按列和正则表达式筛选连接或日志"
   },
   {
     "en"    : "Log level",
@@ -567,7 +567,7 @@
   {
     "en"    : "Allow LAN connections",
     "en_US" : "Allow LAN connections",
-    "zh_CN" : "允许外部设备连接"
+    "zh_CN" : "允许局域网连接"
   },
   {
     "en"    : "Mihomo backend log level",
@@ -580,9 +580,9 @@
     "zh_CN" : "关闭所有连接"
   },
   {
-    "en"    : "Clear get connection/log filtering patterns",
-    "en_US" : "Clear get connection/log filtering patterns",
-    "zh_CN" : "清除 get connection/log 的筛选器"
+    "en"    : "Clear connection and log filters",
+    "en_US" : "Clear connection and log filters",
+    "zh_CN" : "清除连接和日志的筛选条件"
   },
   {
     "en"    : "nload-like connection speed monitoring",
@@ -715,14 +715,14 @@
     "zh_CN" : "执行CCDB指令"
   },
   {
-    "en"    : "Backend HTTP auth password",
-    "en_US" : "Backend HTTP auth password",
-    "zh_CN" : "后端HTTP认证密码"
+    "en"    : "Backend authentication token",
+    "en_US" : "Backend authentication token",
+    "zh_CN" : "后端认证令牌"
   },
   {
-    "en"    : "Latency URL",
-    "en_US" : "Latency URL",
-    "zh_CN" : "延迟测试URL"
+    "en"    : "URL used for latency tests",
+    "en_US" : "URL used for latency tests",
+    "zh_CN" : "延迟测试使用的 URL"
   },
   {
     "en"    : "Failed to modify config: ",
@@ -765,9 +765,9 @@
     "zh_CN" : "输出目前代理链路径"
   },
   {
-    "en"    : "Show last three logs instead of top three speed connections",
-    "en_US" : "Show last three logs instead of top three speed connections",
-    "zh_CN" : "显示最新三条后端日志 (替换原本显示的三个占速最多的连接) "
+    "en"    : "Show the latest three log entries in place of the top three connections by speed",
+    "en_US" : "Show the latest three log entries in place of the top three connections by speed",
+    "zh_CN" : "用最新三条日志替换速度最高的三个连接"
   },
   {
     "en"    : "Total usable data: ",
@@ -790,14 +790,14 @@
     "zh_CN" : "-: 直连, x: 代理"
   },
   {
-    "en"    : "Get subinfo",
-    "en_US" : "Get subinfo",
-    "zh_CN" : "查看代理使用信息"
+    "en"    : "Show subscription usage and exit",
+    "en_US" : "Show subscription usage and exit",
+    "zh_CN" : "显示订阅用量后退出"
   },
   {
-    "en"    : "Specify subscription URL (only for --subinfo)",
-    "en_US" : "Specify subscription URL (only for --subinfo)",
-    "zh_CN" : "指定代理链接 (只能用于 --subinfo) "
+    "en"    : "Subscription URL for --subinfo",
+    "en_US" : "Subscription URL for --subinfo",
+    "zh_CN" : "用于 --subinfo 的订阅链接"
   },
   {
     "en"    : " UP: ",
@@ -825,14 +825,14 @@
     "zh_CN" : "在此提交错误报告: "
   },
   {
-    "en"    : "File a BUG report",
-    "en_US" : "File a BUG report",
-    "zh_CN" : "提交错误报告"
+    "en"    : "Show the issue reporting URL",
+    "en_US" : "Show the issue reporting URL",
+    "zh_CN" : "显示问题反馈网址"
   },
   {
-    "en"    : "Backend url, usually http://localhost:9090",
-    "en_US" : "Backend url, usually http://localhost:9090",
-    "zh_CN" : "后端地址, 一般为http://localhost:9090"
+    "en"    : "Backend URL, e.g. http://localhost:9090",
+    "en_US" : "Backend URL, e.g. http://localhost:9090",
+    "zh_CN" : "后端地址，例如 http://localhost:9090"
   },
   {
     "en"    : "You can disable this by setting NOCOREDUMPCHECK to true.\n",
@@ -855,9 +855,9 @@
     "zh_CN" : "\n\n\n如果你准备汇报BUG, 请本日志一并上传: ~/.cache/ccdb/"
   },
   {
-    "en"    : "Show version along with LICENSE",
-    "en_US" : "Show version along with LICENSE",
-    "zh_CN" : "显示版本和版权许可证"
+    "en"    : "Show version and license information",
+    "en_US" : "Show version and license information",
+    "zh_CN" : "显示版本和许可证信息"
   },
   {
     "en"    : "Fast quit when Readline finishes",
@@ -910,9 +910,9 @@
     "zh_CN" : "该命令已被弃用, 请使用`set vgroup`\n"
   },
   {
-    "en"    : "Print an example version of the ~/.ccdbrc",
-    "en_US" : "Print an example version of the ~/.ccdbrc",
-    "zh_CN" : "打印~/.ccdbrc的样例"
+    "en"    : "Show a sample ~/.ccdbrc",
+    "en_US" : "Show a sample ~/.ccdbrc",
+    "zh_CN" : "显示 ~/.ccdbrc 配置示例"
   },
   {
     "en"    : " closed, removed",
@@ -922,17 +922,17 @@
   {
     "en"    : "or, alternatively, use a command to pull info:\nmetricPullerCommand = YOUR COMMAND\n\nTimeouts for both commands can be specified using\nmetricPullerCommandTimeOut = TIME OUT ms\n",
     "en_US" : "or, alternatively, use a command to pull info:\nmetricPullerCommand = YOUR COMMAND\n\nTimeouts for both commands can be specified using\nmetricPullerCommandTimeOut = TIME OUT ms\n",
-    "zh_CN" : "或者, 也可以使用命令来拉取信息：\nmetricPullerCommand = 您的命令\n\n两个命令的超时时间可以通过以下方式指定\n\nmetricPullerCommandTimeOut = 超时时间(毫秒)\n"
+    "zh_CN" : "也可以使用命令获取订阅信息：\nmetricPullerCommand = 你的命令\n\n超时时间以毫秒为单位，设置方式如下：\nmetricPullerCommandTimeOut = 超时时间\n"
   },
   {
-    "en"    : "Timeout of subinfo puller (in seconds, only for --subinfo, default is 15s)",
-    "en_US" : "Timeout of subinfo puller (in seconds, only for --subinfo, default is 15s)",
-    "zh_CN" : "订阅信息拉取器的超时时间(秒, 仅用于 --subinfo, 默认为 15 秒)"
+    "en"    : "Timeout in seconds for --subinfo (default: 15)",
+    "en_US" : "Timeout in seconds for --subinfo (default: 15)",
+    "zh_CN" : "--subinfo 请求的超时时间（单位为秒，默认 15）"
   },
   {
-    "en"    : "User agent of subinfo puller (only for --subinfo, default is `clash-verge/2.1.0`)",
-    "en_US" : "User agent of subinfo puller (only for --subinfo, default is `clash-verge/2.1.0`)",
-    "zh_CN" : "订阅信息拉取器的用户代理(仅用于 --subinfo, 默认为 `clash-verge/2.1.0`)"
+    "en"    : "User agent for --subinfo (default: clash-verge/2.1.0)",
+    "en_US" : "User agent for --subinfo (default: clash-verge/2.1.0)",
+    "zh_CN" : "--subinfo 请求的用户代理（默认 clash-verge/2.1.0）"
   },
   {
     "en"    : "No fast quit when Readline finishes",
@@ -1000,14 +1000,14 @@
     "zh_CN" : "排序列"
   },
   {
-    "en"    : "Expand `get connection`'s column 11 chain parser",
-    "en_US" : "Expand `get connection`'s column 11 chain parser",
-    "zh_CN" : "扩展`get connection`的第11列\"代理链\""
+    "en"    : "Expand proxy chains in column 11 of `get connections`",
+    "en_US" : "Expand proxy chains in column 11 of `get connections`",
+    "zh_CN" : "展开 `get connections` 第 11 列中的代理链"
   },
   {
-    "en"    : "No expansion of `get connection`'s column 11 chain parser",
-    "en_US" : "No expansion of `get connection`'s column 11 chain parser",
-    "zh_CN" : "不扩展`get connection`的第11列\"代理链\""
+    "en"    : "Keep proxy chains collapsed in column 11 of `get connections`",
+    "en_US" : "Keep proxy chains collapsed in column 11 of `get connections`",
+    "zh_CN" : "折叠 `get connections` 第 11 列中的代理链"
   },
   {
     "en"    : "reverse",
@@ -1020,9 +1020,9 @@
     "zh_CN" : "正向"
   },
   {
-    "en"    : "Specify a color scheme: legacy, distinct, continuous. Default is `distinct`",
-    "en_US" : "Specify a color scheme: legacy, distinct, continuous. Default is `distinct`",
-    "zh_CN" : "选择配色方案: legacy, distinct, continuous。默认为`distinct`"
+    "en"    : "Color scheme: legacy, distinct (default), continuous, or a custom command",
+    "en_US" : "Color scheme: legacy, distinct (default), continuous, or a custom command",
+    "zh_CN" : "配色方案：legacy、distinct（默认）、continuous 或自定义命令"
   },
   {
     "en"    : "Unknown color scheme ",
@@ -1035,9 +1035,9 @@
     "zh_CN" : ", 回滚为默认配色\n"
   },
   {
-    "en"    : "No banner or version info on start",
-    "en_US" : "No banner or version info on start",
-    "zh_CN" : "启动时不输出版本信息"
+    "en"    : "Hide the startup banner and version",
+    "en_US" : "Hide the startup banner and version",
+    "zh_CN" : "启动时隐藏横幅和版本信息"
   },
   {
     "en"    : "Backend log level",
@@ -1090,14 +1090,14 @@
     "zh_CN" : "重启内核"
   },
   {
-    "en"    : "Flush fake-ip cache",
-    "en_US" : "Flush fake-ip cache",
-    "zh_CN" : "清空fake-ip缓存"
+    "en"    : "Flush Fake-IP and DNS caches",
+    "en_US" : "Flush Fake-IP and DNS caches",
+    "zh_CN" : "清空 Fake-IP 和 DNS 缓存"
   },
   {
-    "en"    : "Upgrade backend",
-    "en_US" : "Upgrade backend",
-    "zh_CN" : "更新后端"
+    "en"    : "Upgrade CCDB or backend components",
+    "en_US" : "Upgrade CCDB or backend components",
+    "zh_CN" : "更新 CCDB 或后端组件"
   },
   {
     "en"    : "Restart background continuous update workers",
@@ -1142,12 +1142,12 @@
   {
     "en"    : "Upgrade provider rules",
     "en_US" : "Upgrade provider rules",
-    "zh_CN" : "升级外源策略"
+    "zh_CN" : "更新规则提供者的规则"
   },
   {
     "en"    : "Provider rules",
     "en_US" : "Provider rules",
-    "zh_CN" : "外源策略"
+    "zh_CN" : "规则提供者的规则"
   },
   {
     "en"    : "Last Update Time",
@@ -1220,19 +1220,19 @@
     "zh_CN" : "获取后端pprof"
   },
   {
-    "en"    : "Current living objects",
-    "en_US" : "Current living objects",
-    "zh_CN" : "现存活跃的对象"
+    "en"    : "Live heap objects",
+    "en_US" : "Live heap objects",
+    "zh_CN" : "当前存活的堆对象"
   },
   {
     "en"    : "Allocation profile since start",
     "en_US" : "Allocation profile since start",
-    "zh_CN" : "自启动开始内存分配状况"
+    "zh_CN" : "自启动以来的内存分配记录"
   },
   {
     "en"    : "Current goroutine stacks",
     "en_US" : "Current goroutine stacks",
-    "zh_CN" : "现在的 goroutine 栈"
+    "zh_CN" : "当前各 goroutine 的调用栈"
   },
   {
     "en"    : "Message",
@@ -1240,19 +1240,19 @@
     "zh_CN" : "消息"
   },
   {
-    "en"    : "OS thread stacks",
-    "en_US" : "OS thread stacks",
-    "zh_CN" : "操作系统现存栈"
+    "en"    : "Stack traces for OS thread creation",
+    "en_US" : "Stack traces for OS thread creation",
+    "zh_CN" : "创建操作系统线程时的调用栈"
   },
   {
     "en"    : "Stack traces that led to blocking on synchronization primitives",
     "en_US" : "Stack traces that led to blocking on synchronization primitives",
-    "zh_CN" : "导致阻塞的栈帧"
+    "zh_CN" : "等待同步原语时的阻塞调用栈"
   },
   {
     "en"    : "Stack traces of holders of contended mutexes",
     "en_US" : "Stack traces of holders of contended mutexes",
-    "zh_CN" : "互斥锁栈帧"
+    "zh_CN" : "持有争用互斥锁的调用栈"
   },
   {
     "en"    : "CPU profile",
@@ -1262,12 +1262,12 @@
   {
     "en"    : "Execution trace",
     "en_US" : "Execution trace",
-    "zh_CN" : "栈帧"
+    "zh_CN" : "执行跟踪"
   },
   {
     "en"    : "Reload configuration",
     "en_US" : "Reload configuration",
-    "zh_CN" : "重新刷新配置文件"
+    "zh_CN" : "重新加载配置"
   },
   {
     "en"    : "Backend is ",
@@ -1327,11 +1327,631 @@
   {
     "en"    : " symbols from the symbolic file.\n",
     "en_US" : " symbols from the symbolic file.\n",
-    "zh_CN" : "个符号"
+    "zh_CN" : " 个符号。\n"
   },
   {
     "en"    : "================ THREAD (",
     "en_US" : "================ THREAD (",
     "zh_CN" : "================ 线程 ("
+  },
+  {
+    "en"    : "waitpid() failed: ",
+    "en_US" : "waitpid() failed: ",
+    "zh_CN" : "waitpid() 失败："
+  },
+  {
+    "en"    : "Could not open file ",
+    "en_US" : "Could not open file ",
+    "zh_CN" : "无法打开文件 "
+  },
+  {
+    "en"    : "Command failed",
+    "en_US" : "Command failed",
+    "zh_CN" : "命令执行失败"
+  },
+  {
+    "en"    : "Shell commands and pipes are disabled in table views.",
+    "en_US" : "Shell commands and pipes are disabled in table views.",
+    "zh_CN" : "表格视图中禁用了 Shell 命令和管道。"
+  },
+  {
+    "en"    : "This command requires exclusive terminal access.",
+    "en_US" : "This command requires exclusive terminal access.",
+    "zh_CN" : "此命令需要独占终端。"
+  },
+  {
+    "en"    : "Unknown exception",
+    "en_US" : "Unknown exception",
+    "zh_CN" : "未知异常"
+  },
+  {
+    "en"    : "Unknown flag for boolean only key `",
+    "en_US" : "Unknown flag for boolean only key `",
+    "zh_CN" : "以下配置项只接受 on 或 off：`"
+  },
+  {
+    "en"    : "Sanity check failed for key `",
+    "en_US" : "Sanity check failed for key `",
+    "zh_CN" : "以下配置项的值无效：`"
+  },
+  {
+    "en"    : "Remapped keyboard shortcut ",
+    "en_US" : "Remapped keyboard shortcut ",
+    "zh_CN" : "已将快捷键 "
+  },
+  {
+    "en"    : " to ",
+    "en_US" : " to ",
+    "zh_CN" : " 改为 "
+  },
+  {
+    "en"    : "This command requires an interactive terminal.",
+    "en_US" : "This command requires an interactive terminal.",
+    "zh_CN" : "此命令需要交互式终端。"
+  },
+  {
+    "en"    : "Flush fake-ip...",
+    "en_US" : "Flush fake-ip...",
+    "zh_CN" : "正在清空 Fake-IP 缓存…"
+  },
+  {
+    "en"    : "done.\n",
+    "en_US" : "done.\n",
+    "zh_CN" : "完成。\n"
+  },
+  {
+    "en"    : "Flush DNS cache...",
+    "en_US" : "Flush DNS cache...",
+    "zh_CN" : "正在清空 DNS 缓存…"
+  },
+  {
+    "en"    : "Cannot even initialize: ",
+    "en_US" : "Cannot even initialize: ",
+    "zh_CN" : "初始化失败："
+  },
+  {
+    "en"    : "Failed to pull all the latency!\n",
+    "en_US" : "Failed to pull all the latency!\n",
+    "zh_CN" : "未能获取所有节点的延迟！\n"
+  },
+  {
+    "en"    : "Previous backup still exists: ",
+    "en_US" : "Previous backup still exists: ",
+    "zh_CN" : "上次备份仍然存在："
+  },
+  {
+    "en"    : "Previous staged update still exists: ",
+    "en_US" : "Previous staged update still exists: ",
+    "zh_CN" : "上次暂存的更新仍然存在："
+  },
+  {
+    "en"    : "Failed to open: ",
+    "en_US" : "Failed to open: ",
+    "zh_CN" : "打开失败："
+  },
+  {
+    "en"    : "Failed to write: ",
+    "en_US" : "Failed to write: ",
+    "zh_CN" : "写入失败："
+  },
+  {
+    "en"    : "Upgrading ",
+    "en_US" : "Upgrading ",
+    "zh_CN" : "正在更新 "
+  },
+  {
+    "en"    : "Failed to upgrade: ",
+    "en_US" : "Failed to upgrade: ",
+    "zh_CN" : "更新失败："
+  },
+  {
+    "en"    : "Failed, recover...\n",
+    "en_US" : "Failed, recover...\n",
+    "zh_CN" : "更新失败，正在恢复…\n"
+  },
+  {
+    "en"    : "Failed to read /proc/self/exe: ",
+    "en_US" : "Failed to read /proc/self/exe: ",
+    "zh_CN" : "读取 /proc/self/exe 失败："
+  },
+  {
+    "en"    : ", alive: ",
+    "en_US" : ", alive: ",
+    "zh_CN" : "，是否可用："
+  },
+  {
+    "en"    : "true",
+    "en_US" : "true",
+    "zh_CN" : "是"
+  },
+  {
+    "en"    : "false",
+    "en_US" : "false",
+    "zh_CN" : "否"
+  },
+  {
+    "en"    : "IQR",
+    "en_US" : "IQR",
+    "zh_CN" : "四分位距"
+  },
+  {
+    "en"    : ": typical=",
+    "en_US" : ": typical=",
+    "zh_CN" : "：典型值="
+  },
+  {
+    "en"    : ", avg=",
+    "en_US" : ", avg=",
+    "zh_CN" : "，平均值="
+  },
+  {
+    "en"    : "[clash]\nlink = YOUR CLASH LINK\n\n",
+    "en_US" : "[clash]\nlink = YOUR CLASH LINK\n\n",
+    "zh_CN" : "[clash]\nlink = 你的订阅链接\n\n"
+  },
+  {
+    "en"    : "In the configuration file ~/.ccdbrc",
+    "en_US" : "In the configuration file ~/.ccdbrc",
+    "zh_CN" : "以上设置请写入配置文件 ~/.ccdbrc"
+  },
+  {
+    "en"    : "No response from the subscription provider",
+    "en_US" : "No response from the subscription provider",
+    "zh_CN" : "订阅服务商未响应"
+  },
+  {
+    "en"    : "Failed to pull info: ",
+    "en_US" : "Failed to pull info: ",
+    "zh_CN" : "获取订阅信息失败："
+  },
+  {
+    "en"    : "on",
+    "en_US" : "on",
+    "zh_CN" : "开启"
+  },
+  {
+    "en"    : "off",
+    "en_US" : "off",
+    "zh_CN" : "关闭"
+  },
+  {
+    "en"    : "Index",
+    "en_US" : "Index",
+    "zh_CN" : "序号"
+  },
+  {
+    "en"    : "Status",
+    "en_US" : "Status",
+    "zh_CN" : "状态"
+  },
+  {
+    "en"    : "HitCount",
+    "en_US" : "HitCount",
+    "zh_CN" : "命中次数"
+  },
+  {
+    "en"    : "MissCount",
+    "en_US" : "MissCount",
+    "zh_CN" : "未命中次数"
+  },
+  {
+    "en"    : "You fired rapid SIGINT, assuming you want to quit immediately.\n",
+    "en_US" : "You fired rapid SIGINT, assuming you want to quit immediately.\n",
+    "zh_CN" : "短时间内多次收到 SIGINT，立即退出。\n"
+  },
+  {
+    "en"    : "Backend BUG",
+    "en_US" : "Backend BUG",
+    "zh_CN" : "后端错误"
+  },
+  {
+    "en"    : "No backend hello",
+    "en_US" : "No backend hello",
+    "zh_CN" : "未收到后端握手消息"
+  },
+  {
+    "en"    : "Invalid configuration JSON",
+    "en_US" : "Invalid configuration JSON",
+    "zh_CN" : "配置 JSON 无效"
+  },
+  {
+    "en"    : "No memory sample received",
+    "en_US" : "No memory sample received",
+    "zh_CN" : "未收到内存采样数据"
+  },
+  {
+    "en"    : "Cannot delete connection ",
+    "en_US" : "Cannot delete connection ",
+    "zh_CN" : "无法关闭连接："
+  },
+  {
+    "en"    : "   Frontend memory usage: ",
+    "en_US" : "   Frontend memory usage: ",
+    "zh_CN" : "   前端内存占用："
+  },
+  {
+    "en"    : "   Sort chain: ",
+    "en_US" : "   Sort chain: ",
+    "zh_CN" : "   排序优先级："
+  },
+  {
+    "en"    : "    Proxied connection speed: Download ",
+    "en_US" : "    Proxied connection speed: Download ",
+    "zh_CN" : "    代理速度：下载 "
+  },
+  {
+    "en"    : ", Upload ",
+    "en_US" : ", Upload ",
+    "zh_CN" : "，上传 "
+  },
+  {
+    "en"    : "    Direct connection speed: Download ",
+    "en_US" : "    Direct connection speed: Download ",
+    "zh_CN" : "    直连速度：下载 "
+  },
+  {
+    "en"    : "Expected hide <columns>",
+    "en_US" : "Expected hide <columns>",
+    "zh_CN" : "用法：hide <列号列表>"
+  },
+  {
+    "en"    : "Update paused",
+    "en_US" : "Update paused",
+    "zh_CN" : "已暂停更新"
+  },
+  {
+    "en"    : "Update resumed",
+    "en_US" : "Update resumed",
+    "zh_CN" : "已恢复更新"
+  },
+  {
+    "en"    : "Closed connection view",
+    "en_US" : "Closed connection view",
+    "zh_CN" : "已关闭的连接"
+  },
+  {
+    "en"    : "Continuous connection view",
+    "en_US" : "Continuous connection view",
+    "zh_CN" : "实时连接"
+  },
+  {
+    "en"    : "Expected move <vertical|horizontal> <distance>",
+    "en_US" : "Expected move <vertical|horizontal> <distance>",
+    "zh_CN" : "用法：move <vertical|horizontal> <距离>"
+  },
+  {
+    "en"    : "Expected setClosedConnectionBufferSpace <size>",
+    "en_US" : "Expected setClosedConnectionBufferSpace <size>",
+    "zh_CN" : "用法：setClosedConnectionBufferSpace <条目数>"
+  },
+  {
+    "en"    : "Size set to ",
+    "en_US" : "Size set to ",
+    "zh_CN" : "缓存容量已设为 "
+  },
+  {
+    "en"    : "Decompressing GeoIP database...",
+    "en_US" : "Decompressing GeoIP database...",
+    "zh_CN" : "正在解压 GeoIP 数据库…"
+  },
+  {
+    "en"    : "Loading GeoIP database...",
+    "en_US" : "Loading GeoIP database...",
+    "zh_CN" : "正在加载 GeoIP 数据库…"
+  },
+  {
+    "en"    : "GeoIP database unavailable. Using standard sorting.",
+    "en_US" : "GeoIP database unavailable. Using standard sorting.",
+    "zh_CN" : "GeoIP 数据库不可用，已改用常规排序。"
+  },
+  {
+    "en"    : "GeoIP sorting enabled.",
+    "en_US" : "GeoIP sorting enabled.",
+    "zh_CN" : "已启用 GeoIP 排序。"
+  },
+  {
+    "en"    : ", Graph: ",
+    "en_US" : ", Graph: ",
+    "zh_CN" : "，图例："
+  },
+  {
+    "en"    : " Direct / ",
+    "en_US" : " Direct / ",
+    "zh_CN" : " 直连 / "
+  },
+  {
+    "en"    : " Proxied",
+    "en_US" : " Proxied",
+    "zh_CN" : " 代理"
+  },
+  {
+    "en"    : "Binary output (",
+    "en_US" : "Binary output (",
+    "zh_CN" : "二进制输出（"
+  },
+  {
+    "en"    : " bytes)",
+    "en_US" : " bytes)",
+    "zh_CN" : " 字节）"
+  },
+  {
+    "en"    : "Failed to modify config",
+    "en_US" : "Failed to modify config",
+    "zh_CN" : "修改配置失败"
+  },
+  {
+    "en"    : "Run `get vecGroupProxy` first!",
+    "en_US" : "Run `get vecGroupProxy` first!",
+    "zh_CN" : "请先运行 `get vecGroupProxy`！"
+  },
+  {
+    "en"    : "Cannot parse vector or vector doesn't exist",
+    "en_US" : "Cannot parse vector or vector doesn't exist",
+    "zh_CN" : "无法解析编号，或指定的代理组或节点不存在"
+  },
+  {
+    "en"    : "Invalid sort_by value",
+    "en_US" : "Invalid sort_by value",
+    "zh_CN" : "sortBy 的值无效"
+  },
+  {
+    "en"    : "Invalid size\n",
+    "en_US" : "Invalid size\n",
+    "zh_CN" : "大小无效\n"
+  },
+  {
+    "en"    : "Ignored `",
+    "en_US" : "Ignored `",
+    "zh_CN" : "已忽略 `"
+  },
+  {
+    "en"    : "Ignored: `",
+    "en_US" : "Ignored: `",
+    "zh_CN" : "已忽略：`"
+  },
+  {
+    "en"    : "Invalid command",
+    "en_US" : "Invalid command",
+    "zh_CN" : "无效命令"
+  },
+  {
+    "en"    : "Print a symbol trace from a CCDB crash report",
+    "en_US" : "Print a symbol trace from a CCDB crash report",
+    "zh_CN" : "从 CCDB 崩溃报告中解析并显示符号调用栈"
+  },
+  {
+    "en"    : "No subscription link provided!",
+    "en_US" : "No subscription link provided!",
+    "zh_CN" : "未提供订阅链接！"
+  },
+  {
+    "en"    : "You are using a 32bit platform. 32bit platforms are generally not supported. BUGs are expected, and available functions are reduced.\n",
+    "en_US" : "You are using a 32bit platform. 32bit platforms are generally not supported. BUGs are expected, and available functions are reduced.\n",
+    "zh_CN" : "当前使用的是 32 位平台。CCDB 通常不支持此类平台，部分功能不可用，运行时可能出错。\n"
+  },
+  {
+    "en"    : "Invalid color cache",
+    "en_US" : "Invalid color cache",
+    "zh_CN" : "配色缓存无效"
+  },
+  {
+    "en"    : "Cannot execute: ",
+    "en_US" : "Cannot execute: ",
+    "zh_CN" : "无法执行："
+  },
+  {
+    "en"    : "Cannot create pipes: ",
+    "en_US" : "Cannot create pipes: ",
+    "zh_CN" : "无法创建管道："
+  },
+  {
+    "en"    : "Failed to uncompress terminfo",
+    "en_US" : "Failed to uncompress terminfo",
+    "zh_CN" : "无法解压 terminfo"
+  },
+  {
+    "en"    : "setupterm failed: ",
+    "en_US" : "setupterm failed: ",
+    "zh_CN" : "setupterm 失败："
+  },
+  {
+    "en"    : "Invalid URL",
+    "en_US" : "Invalid URL",
+    "zh_CN" : "无效的 URL"
+  },
+  {
+    "en"    : "Request cancelled",
+    "en_US" : "Request cancelled",
+    "zh_CN" : "请求已取消"
+  },
+  {
+    "en"    : "HTTP ",
+    "en_US" : "HTTP ",
+    "zh_CN" : "HTTP "
+  },
+  {
+    "en"    : " reading ",
+    "en_US" : " reading ",
+    "zh_CN" : "，读取路径："
+  },
+  {
+    "en"    : "invalid Base32 character",
+    "en_US" : "invalid Base32 character",
+    "zh_CN" : "无效的 Base32 字符"
+  },
+  {
+    "en"    : "invalid Base32 padding",
+    "en_US" : "invalid Base32 padding",
+    "zh_CN" : "无效的 Base32 填充"
+  },
+  {
+    "en"    : "invalid Base32 length",
+    "en_US" : "invalid Base32 length",
+    "zh_CN" : "无效的 Base32 长度"
+  },
+  {
+    "en"    : "non-zero Base32 padding bits",
+    "en_US" : "non-zero Base32 padding bits",
+    "zh_CN" : "Base32 填充位非零"
+  },
+  {
+    "en"    : "Unparsed character: `",
+    "en_US" : "Unparsed character: `",
+    "zh_CN" : "无法解析的字符：`"
+  },
+  {
+    "en"    : "Cannot save command history",
+    "en_US" : "Cannot save command history",
+    "zh_CN" : "无法保存命令历史记录"
+  },
+  {
+    "en"    : "Subscription request timed out",
+    "en_US" : "Subscription request timed out",
+    "zh_CN" : "订阅请求超时"
+  },
+  {
+    "en"    : "Incomplete slice",
+    "en_US" : "Incomplete slice",
+    "zh_CN" : "下载分片不完整"
+  },
+  {
+    "en"    : "Unexpected Content-Encoding in download",
+    "en_US" : "Unexpected Content-Encoding in download",
+    "zh_CN" : "下载响应的 Content-Encoding 与预期不符"
+  },
+  {
+    "en"    : "Missing Content-Range total",
+    "en_US" : "Missing Content-Range total",
+    "zh_CN" : "Content-Range 缺少总长度"
+  },
+  {
+    "en"    : "Unexpected download size",
+    "en_US" : "Unexpected download size",
+    "zh_CN" : "下载大小与预期不符"
+  },
+  {
+    "en"    : "Unexpected Content-Range: ",
+    "en_US" : "Unexpected Content-Range: ",
+    "zh_CN" : "Content-Range 与预期不符："
+  },
+  {
+    "en"    : "Unexpected slice Content-Length",
+    "en_US" : "Unexpected slice Content-Length",
+    "zh_CN" : "分片的 Content-Length 与预期不符"
+  },
+  {
+    "en"    : "Unexpected download status: ",
+    "en_US" : "Unexpected download status: ",
+    "zh_CN" : "下载状态码与预期不符："
+  },
+  {
+    "en"    : "Slice exceeds its requested range",
+    "en_US" : "Slice exceeds its requested range",
+    "zh_CN" : "分片超出请求范围"
+  },
+  {
+    "en"    : "Download failed at byte ",
+    "en_US" : "Download failed at byte ",
+    "zh_CN" : "下载失败，字节偏移量为 "
+  },
+  {
+    "en"    : ", retrying...\n",
+    "en_US" : ", retrying...\n",
+    "zh_CN" : "，正在重试…\n"
+  },
+  {
+    "en"    : "Download cancelled",
+    "en_US" : "Download cancelled",
+    "zh_CN" : "下载已取消"
+  },
+  {
+    "en"    : "Content-Length: ",
+    "en_US" : "Content-Length: ",
+    "zh_CN" : "内容长度："
+  },
+  {
+    "en"    : "Missing download slice",
+    "en_US" : "Missing download slice",
+    "zh_CN" : "缺少下载分片"
+  },
+  {
+    "en"    : "Incomplete download",
+    "en_US" : "Incomplete download",
+    "zh_CN" : "下载不完整"
+  },
+  {
+    "en"    : "Download timed out",
+    "en_US" : "Download timed out",
+    "zh_CN" : "下载超时"
+  },
+  {
+    "en"    : "Redirect has no Location header",
+    "en_US" : "Redirect has no Location header",
+    "zh_CN" : "重定向响应缺少 Location 头"
+  },
+  {
+    "en"    : "Too many redirects",
+    "en_US" : "Too many redirects",
+    "zh_CN" : "重定向次数过多"
+  },
+  {
+    "en"    : "Unexpected HTTP status: ",
+    "en_US" : "Unexpected HTTP status: ",
+    "zh_CN" : "HTTP 状态码与预期不符："
+  },
+  {
+    "en"    : "Cannot establish hash",
+    "en_US" : "Cannot establish hash",
+    "zh_CN" : "无法确定哈希值"
+  },
+  {
+    "en"    : "Downloading the build ",
+    "en_US" : "Downloading the build ",
+    "zh_CN" : "正在下载构建版本 "
+  },
+  {
+    "en"    : "No clipboard text received. Use the terminal paste shortcut.",
+    "en_US" : "No clipboard text received. Use the terminal paste shortcut.",
+    "zh_CN" : "未收到剪贴板文本，请使用终端的粘贴快捷键。"
+  },
+  {
+    "en"    : "Regex evaluation failed",
+    "en_US" : "Regex evaluation failed",
+    "zh_CN" : "正则表达式求值失败"
+  },
+  {
+    "en"    : "Perform garbage collection for backend",
+    "en_US" : "Perform garbage collection for backend",
+    "zh_CN" : "请求后端执行垃圾回收"
+  },
+  {
+    "en"    : "Backend storage",
+    "en_US" : "Backend storage",
+    "zh_CN" : "后端存储"
+  },
+  {
+    "en"    : "store data",
+    "en_US" : "store data",
+    "zh_CN" : "存储数据"
+  },
+  {
+    "en"    : "retrieve data",
+    "en_US" : "retrieve data",
+    "zh_CN" : "读取数据"
+  },
+  {
+    "en"    : "delete data",
+    "en_US" : "delete data",
+    "zh_CN" : "删除数据"
+  },
+  {
+    "en"    : "Enable or disable a rule",
+    "en_US" : "Enable or disable a rule",
+    "zh_CN" : "启用或禁用规则"
+  },
+  {
+    "en"    : "Build flags: ",
+    "en_US" : "Build flags: ",
+    "zh_CN" : "构建参数："
   }
 ]

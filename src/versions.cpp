@@ -1,5 +1,6 @@
 #ifndef __WINDOWS_MSVC_BUILD__
 #include "versions.h"
+#include <string_view>
 #ifdef CCDB_EMBED_TAR_VERSION
 #include "tar_version.h"
 #endif
@@ -50,9 +51,10 @@ version_string_ version_string;
 version_string_::operator std::string()
 {
     if (version.empty()) {
-        version = ccdb::utils::sprint("C++ Clash Dashboard Version ", CCDB_VERSION,
-        " (commit ", GIT_HASH, ", built on ", __DATE__, ")\n") + " HTTPLIB: " + httplib_communication_bridge::version() + "\n" + version_suffix
-        + "\nBuild flags: " CMAKE_EXECUTABLE_BUILD_ARGUMENTS "\n";
+        version = ccdb::utils::sprint("C++ Clash Dashboard Version ", std::string_view(CCDB_VERSION),
+            " (commit ", std::string_view(GIT_HASH), ", built on ", std::string_view(__DATE__), ')', '\n')
+            + " HTTPLIB: " + httplib_communication_bridge::version() + "\n" + version_suffix
+        + "\n" + ccdb::utils::sprint("Build flags: ") + CMAKE_EXECUTABLE_BUILD_ARGUMENTS "\n";
 #ifdef CCDB_EMBED_TAR_VERSION
         version += tar_banner;
 #else

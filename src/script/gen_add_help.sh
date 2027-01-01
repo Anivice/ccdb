@@ -31,7 +31,7 @@ mkdir -p "$tmp"
     echo "  }"
 } > "$tmp/json_tailing"
 
-tr ']' ',' > "$tmp/json_head" < "$json_target"
+sed '$s/]$/,/' > "$tmp/json_head" < "$json_target"
 cat "$tmp/json_tailing" >> "$tmp/json_head"
 echo "]" >> "$tmp/json_head"
 cp "$tmp/json_head" "$dest"
