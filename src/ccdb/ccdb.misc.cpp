@@ -300,20 +300,15 @@ int ccdb::table_detail::append_pager_line(std::string & result, const std::strin
             continue;
         }
 
-        const char32_t ch = text[i++];
-
-        // Input rows contain printable text and SGR styling.
-        if (ch < U' ' || (ch >= U'\x7f' && ch < U'\xa0'))
-            continue;
-
-        const int width = UnicodeDisplayWidth::get_width(ch);
-        if (width < 0)
-            continue;
+        const auto [length, width] = UnicodeDisplayWidth::next_cluster(std::u32string_view(text).substr(i));
+        const auto begin_char = text.begin() + i;
+        i += length;
+        if (*begin_char < U' ' || (*begin_char >= 0x7f && *begin_char < 0xa0)) continue;
 
         if (width == 0)
         {
             if (previous_char_visible)
-                result += utf8::utf32to8(std::u32string(1, ch));
+                utf8::utf32to8(begin_char, begin_char + length, std::back_inserter(result));
             continue;
         }
 
@@ -335,7 +330,7 @@ int ccdb::table_detail::append_pager_line(std::string & result, const std::strin
             // A clipped wide character becomes blank cells.
             result.append(visible, ' ');
         } else {
-            result += utf8::utf32to8(std::u32string(1, ch));
+            utf8::utf32to8(begin_char, begin_char + length, std::back_inserter(result));
             previous_char_visible = true;
         }
 

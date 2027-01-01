@@ -52,7 +52,7 @@ target_compile_definitions(ccdb PRIVATE
     CPPHTTPLIB_HEADER_MAX_LENGTH=32768
 )
 target_compile_options(ccdb PRIVATE /utf-8 /EHsc /bigobj /Zc:__cplusplus)
-target_link_libraries(ccdb PRIVATE ccdb_readline ws2_32 bcrypt psapi)
+target_link_libraries(ccdb PRIVATE ccdb_utf8proc ccdb_readline ws2_32 bcrypt psapi)
 if (CCDB_WINDOWS_OPENSSL)
     if ("X${CMAKE_BUILD_TYPE}" STREQUAL "XDebug")
         target_include_directories(ccdb PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/openssl-native/Debug/install/include")

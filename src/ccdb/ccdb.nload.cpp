@@ -555,64 +555,34 @@ void ccdb::ccdb::nload(
                     auto &[skipped_len, last_accessed_time, last_skipped_len_time] = mapped_line_view_tmp_data[hash64];
                     last_accessed_time = now_in_loop;
 
-                    auto utf32 = utf8_to_u32(new_line);
-                    uint64_t now_skipped_size = 0;
-                    std::size_t erase_count = 0;
-                    int total_utf32_len = 0;
-
-                    std::vector<int> utf32_lengths; utf32_lengths.reserve(utf32.length());
-                    for (const auto c : utf32)
-                    {
-                        const auto len = UnicodeDisplayWidth::get_width(c);
-                        utf32_lengths.push_back(len);
-                        total_utf32_len += len;
+                    std::string_view visible = new_line;
+                    for (uint64_t skipped = 0; skipped < skipped_len && !visible.empty();) {
+                        const auto cluster = UnicodeDisplayWidth::next_cluster(visible);
+                        visible.remove_prefix(cluster.length);
+                        skipped += cluster.width;
                     }
-
-                    while (now_skipped_size < skipped_len && erase_count < utf32.size()) {
-                        now_skipped_size += utf32_lengths[erase_count];
-                        total_utf32_len -= utf32_lengths[erase_count];
-                        ++erase_count;
-                    }
-                    if (erase_count != 0) utf32.erase(0, erase_count);
-                    const int line_len = total_utf32_len;
-
-                    auto do_utf32_trim = [&]
-                    {
-                        decltype(utf32) utf32_cut;
-                        int len = 0;
-
-                        if (line_len > col)
-                        {
-                            if (std::chrono::duration_cast<std::chrono::milliseconds>(now_in_loop - last_skipped_len_time).count() >
-                                screen_refresh_interval_in_ms / 100)
-                            {
-                                skipped_len += 1;
-                                last_skipped_len_time = now_in_loop;
-                            }
-
-                            for (uint64_t i = 0; i < utf32.size(); ++i)
-                            {
-                                const auto c_len = utf32_lengths[erase_count + i];
-                                len += c_len;
-                                if (len >= col) {
-                                    len -= c_len;
-                                    break;
-                                }
-
-                                utf32_cut += utf32[i];
-                            }
+                    const int line_len = UnicodeDisplayWidth::measure(visible);
+                    auto trim_line = [&] {
+                        const bool clipped = line_len > col;
+                        if (clipped && std::chrono::duration_cast<std::chrono::milliseconds>(
+                                now_in_loop - last_skipped_len_time).count() > screen_refresh_interval_in_ms / 100) {
+                            ++skipped_len;
+                            last_skipped_len_time = now_in_loop;
                         }
-                        else {
-                            utf32_cut = utf32;
-                            len = line_len;
+                        int cells = 0;
+                        std::size_t bytes = 0;
+                        while (bytes < visible.size()) {
+                            const auto cluster = UnicodeDisplayWidth::next_cluster(visible.substr(bytes));
+                            if (cells + cluster.width > col - int(clipped)) break;
+                            bytes += cluster.length;
+                            cells += cluster.width;
                         }
-
-                        new_line = utf8::utf32to8(utf32_cut) + std::string(std::max(0, col - len - 1), ' ')
-                            + ((len != line_len) ? color::color(0,0,0,3,3,3) + ">" : "");
+                        new_line = std::string(visible.substr(0, bytes)) + std::string(std::max(0, col - cells - 1), ' ');
+                        if (clipped) new_line += color::color(0,0,0,3,3,3) + ">";
                     };
 
                     if (line_len > col) {
-                        do_utf32_trim();
+                        trim_line();
                     }
                     else if (skipped_len > 0)
                     {
@@ -621,7 +591,7 @@ void ccdb::ccdb::nload(
                             last_skipped_len_time = now_in_loop + std::chrono::seconds(1);
                         }
 
-                        do_utf32_trim();
+                        trim_line();
                     }
                     else {
                         new_line += std::string(col - line_len, ' ');
@@ -667,45 +637,14 @@ void ccdb::ccdb::nload(
             }
             else
             {
-                std::u32string msg_ = utf8_to_u32(msg + "   ");
-                auto ori = msg_;
-                msg_ = msg_.substr(std::min(static_cast<decltype(msg_.length())>(last_skp_line_scrolling), msg_.length()));
+                const auto cycle = msg + "   ";
+                std::string_view remaining = cycle;
+                for (int i = 0; i < last_skp_line_scrolling && !remaining.empty(); ++i)
+                    remaining.remove_prefix(UnicodeDisplayWidth::next_cluster(remaining).length);
 
-                int msg_len = 0;
-                std::vector<int> msg_sizes; msg_sizes.reserve(msg_.size());
-                for (const auto c : msg_) {
-                    const auto len = UnicodeDisplayWidth::get_width(c);
-                    msg_len += len;
-                    msg_sizes.push_back(len);
-                }
-
-                if (col < msg_len)
-                {
-                    last_skp_line_scrolling += 1;
-                    while (col < msg_len) {
-                        msg_len -= msg_sizes.back();
-                        msg_sizes.pop_back();
-                        msg_.pop_back();
-                    }
-                }
-                else if (last_skp_line_scrolling != 0 && !msg_.empty())
-                {
-                    last_skp_line_scrolling += 1;
-                    int i = 0;
-                    while (col > msg_len)
-                    {
-                        const auto ori_len = UnicodeDisplayWidth::get_width(ori[i]);
-                        msg_ += ori[i];
-                        msg_len += ori_len;
-                        ++i;
-                    }
-
-                    if (col < msg_len) {
-                        msg_.pop_back();
-                    }
-                }
-                else
-                {
+                const bool wrapped = remaining.empty();
+                if (wrapped) {
+                    remaining = cycle;
                     if (scroll_hit_ == Unset) {
                         scroll_hit_ = UpdateTimepoint;
                     }
@@ -725,28 +664,22 @@ void ccdb::ccdb::nload(
                         scroll_hit_ = Unset;
                     }
 
-                    msg_ = ori;
-
-                    msg_len = 0;
-                    msg_sizes.clear();
-                    msg_sizes.reserve(msg_.size());
-                    for (const auto c : msg_)
-                    {
-                        const auto len = UnicodeDisplayWidth::get_width(c);
-                        msg_len += len;
-                        msg_sizes.push_back(len);
-                    }
-
-                    while (col < msg_len)
-                    {
-                        msg_len -= msg_sizes.back();
-                        msg_sizes.pop_back();
-                        msg_.pop_back();
-                    }
+                } else {
+                    ++last_skp_line_scrolling;
                 }
 
+                std::string visible;
+                int cells = 0;
+                while (cells < col) {
+                    if (remaining.empty()) remaining = cycle;
+                    const auto cluster = UnicodeDisplayWidth::next_cluster(remaining);
+                    if (cells + cluster.width > col) break;
+                    visible.append(remaining.substr(0, cluster.length));
+                    remaining.remove_prefix(cluster.length);
+                    cells += cluster.width;
+                }
                 screen_str_frame << color::color(5,5,5, 0,0,5)
-                        << utf8::utf32to8(msg_) << std::string(std::max(col - msg_len, 0), ' ')
+                        << visible << std::string(col - cells, ' ')
                         << color::no_color() << std::flush;
             }
         }

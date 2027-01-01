@@ -32,6 +32,7 @@
 #include "tsl/hopscotch_map.h"
 #include "readline/history.h"
 #include "utils.h"
+#include <utf8proc.h>
 #include "dump.h"
 #include "sort.h"
 
@@ -311,112 +312,87 @@ std::u32string ccdb::utils::utf8_to_u32(const std::string &s)
     return result;
 }
 
-int ccdb::utils::UnicodeDisplayWidth::get_width_utf8(const std::string &utf8_str) {
-    return get_width_utf32(utf8_to_u32(utf8_str));
-}
+namespace ccdb::utils {
+    bool NO_0xFE0F_EXPAND_EMOJI = getenv("NO_0xFE0F_EXPAND_EMOJI") == "true";
 
-int ccdb::utils::UnicodeDisplayWidth::get_width_utf32(const std::u32string &utf32_str)
-{
-    int width = 0;
-    for (const char32_t c : utf32_str) {
-        width += get_char_width(c);
-    }
-
-    return width;
-}
-
-bool ccdb::utils::NO_0xFE0F_EXPAND_EMOJI = ::ccdb::utils::getenv("NO_0xFE0F_EXPAND_EMOJI") == "true";
-
-int ccdb::utils::UnicodeDisplayWidth::get_char_width(const char32_t c)
-{
-    if (c == 0x200D || (c >= 0xFE00 && c < 0xFE0F)) {
-        return 0;
-    }
-
-    if (c == 0xFE0F)
+    int UnicodeDisplayWidth::get_char_width(char32_t c)
     {
-        // when this is printed onto screen, it means an additional color code that expand the emoji
-        // this doesn't apply to all the terminals, so fucking headaches
-        // you can just disable this by setting the environment variable NO_0xFE0F_EXPAND_EMOJI to true
-        // if your terminal doesn't really process this flag
-        if (NO_0xFE0F_EXPAND_EMOJI) {
-            return 0;
+        return utf8proc_charwidth(c);
+    }
+
+    namespace {
+        template<class Iterator>
+        char32_t read_codepoint(Iterator & it, Iterator end)
+        {
+            if constexpr (std::is_same_v<std::iter_value_t<Iterator>, char>)
+                return utf8::next(it, end);
+            else
+                return *it++;
         }
-        return 1;
+
+        template<class View>
+        UnicodeDisplayWidth::Cluster first_cluster(View text)
+        {
+            if (text.empty()) return {};
+            // ASCII followed by non-ASCII may start a combining or keycap sequence.
+            if (text.front() >= 32 && text.front() < 127 &&
+                (text.size() == 1 || static_cast<char32_t>(text[1]) < 128))
+                return {1, 1};
+
+            auto end = text.begin();
+            const auto first = read_codepoint(end, text.end());
+            int width = UnicodeDisplayWidth::get_width(first);
+            char32_t previous = first;
+            utf8proc_int32_t state = 0;
+            while (end != text.end()) {
+                auto next = end;
+                const auto c = read_codepoint(next, text.end());
+                if (utf8proc_grapheme_break_stateful(previous, c, &state)) break;
+
+                // A terminal draws a flag or joined emoji in one glyph position.
+                // VS16 only widens a narrow pictograph on supporting terminals.
+                if (c == 0xFE0F && !NO_0xFE0F_EXPAND_EMOJI &&
+                    utf8proc_get_property(previous)->boundclass == UTF8PROC_BOUNDCLASS_EXTENDED_PICTOGRAPHIC)
+                    width = 2;
+                else if (c == 0x20E3 || (c >= 0x1F1E6 && c <= 0x1F1FF))
+                    width = 2;
+                else if (c < 0x1F3FB || c > 0x1F3FF)
+                    width = std::max(width, UnicodeDisplayWidth::get_width(c));
+                previous = c;
+                end = next;
+            }
+            return {static_cast<std::size_t>(end - text.begin()), width};
+        }
+
+        template<class View>
+        int measure_text(View text)
+        {
+            int cells = 0;
+            while (!text.empty()) {
+                const auto cluster = first_cluster(text);
+                cells += cluster.width;
+                text.remove_prefix(cluster.length);
+            }
+            return cells;
+        }
     }
 
-    if (c >= 0x1F3FB && c <= 0x1F3FF) {
-        return 0; // These don't add width
+    UnicodeDisplayWidth::Cluster UnicodeDisplayWidth::next_cluster(std::string_view text) { return first_cluster(text); }
+    UnicodeDisplayWidth::Cluster UnicodeDisplayWidth::next_cluster(std::u32string_view text) { return first_cluster(text); }
+    int UnicodeDisplayWidth::measure(std::string_view text) { return measure_text(text); }
+    int UnicodeDisplayWidth::measure(std::u32string_view text) { return measure_text(text); }
+
+    std::size_t UnicodeDisplayWidth::previous_boundary(std::u32string_view text, std::size_t position)
+    {
+        std::size_t offset = 0;
+        while (offset < text.size()) {
+            const auto next = offset + next_cluster(text.substr(offset)).length;
+            if (next >= position) break;
+            offset = next;
+        }
+        return offset;
     }
-
-    if (c >= 0x1F1E6 && c <= 0x1F1FF) {
-        return 2; // Flags are typically 2 cells
-    }
-
-#ifndef __WINDOWS_MSVC_BUILD__
-    const auto wc = static_cast<wchar_t>(c);
-
-    if (const int w = wcwidth(wc); w >= 0) {
-        return w;
-    }
-
-#endif //__WINDOWS_MSVC_BUILD__
-    return fallback_char_width(c);
 }
-
-int ccdb::utils::UnicodeDisplayWidth::fallback_char_width(const char32_t c)
-{
-    if (c <= 0x1F || (c >= 0x7F && c <= 0x9F)) {
-        return 0;
-    }
-
-    if (is_fullwidth(c)) {
-        return 2;
-    }
-
-    return 1;
-}
-
-bool ccdb::utils::UnicodeDisplayWidth::is_fullwidth(const char32_t c)
-{
-    if ((c >= 0x4E00 && c <= 0x9FFF) ||
-        (c >= 0x3400 && c <= 0x4DBF) ||
-        (c >= 0x20000 && c <= 0x2A6DF) ||
-        (c >= 0x2A700 && c <= 0x2B73F) ||
-        (c >= 0x2B740 && c <= 0x2B81F) ||
-        (c >= 0x2B820 && c <= 0x2CEAF) ||
-        (c >= 0xF900 && c <= 0xFAFF) ||
-        (c >= 0x2F800 && c <= 0x2FA1F)) {
-        return true;
-    }
-
-    if (c >= 0xAC00 && c <= 0xD7AF) {
-        return true;
-    }
-
-    if (c >= 0xFF01 && c <= 0xFF5E) {
-        return true;
-    }
-
-    if ((c >= 0x1F300 && c <= 0x1F5FF) || // Misc symbols and pictographs
-        (c >= 0x1F600 && c <= 0x1F64F) || // Emoticons
-        (c >= 0x1F680 && c <= 0x1F6FF) || // Transport & map symbols
-        (c >= 0x1F900 && c <= 0x1F9FF) || // Supplemental symbols
-        (c >= 0x1FA70 && c <= 0x1FAFF)) { // Symbols and pictographs extended
-        return true;
-    }
-
-    if (c == 0x3000 || // Ideographic space
-        (c >= 0x3001 && c <= 0x303F) || // CJK symbols and punctuation
-        (c >= 0x3099 && c <= 0x30FF) || // Hiragana, Katakana
-        (c >= 0x3200 && c <= 0x32FF) || // Enclosed CJK letters and months
-        (c >= 0x3300 && c <= 0x33FF)) { // CJK compatibility
-        return true;
-    }
-
-    return false;
-}
-
 
 void ccdb::utils::set_progress_bar(const progress_bar_state_t state, const int percentages, const std::string & ETA)
 {

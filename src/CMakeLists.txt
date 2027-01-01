@@ -9,6 +9,12 @@ else ()
 endif ()
 
 message(STATUS "CCDB Version is ${CCDB_VERSION}")
+set(UTF8PROC_DIR "${CMAKE_CURRENT_SOURCE_DIR}/ExternalLibraries/utf8proc-2.12.0")
+add_library(ccdb_utf8proc STATIC "${UTF8PROC_DIR}/utf8proc.c")
+set_target_properties(ccdb_utf8proc PROPERTIES POSITION_INDEPENDENT_CODE ON)
+target_include_directories(ccdb_utf8proc PUBLIC "${UTF8PROC_DIR}")
+target_compile_definitions(ccdb_utf8proc PUBLIC UTF8PROC_STATIC)
+
 if(MSVC)
     set(CCDB_WINDOWS_OPENSSL ON)
     include(cmake/Windows.cmake)
@@ -253,6 +259,7 @@ target_compile_definitions(ccdb PRIVATE
         CPPHTTPLIB_HEADER_MAX_LENGTH=32768
 )
 target_link_libraries(ccdb PRIVATE
+        ccdb_utf8proc
         AddiHelp langJSON commandReadline LICENSE Zterminfotar tar.exe ccdbrc default_color_scheme_txt
         openssl::openssl libpsl::libpsl icu4c::icu4c
         re2::re2

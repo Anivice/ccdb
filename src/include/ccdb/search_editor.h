@@ -25,14 +25,14 @@ namespace ccdb::search_editor {
         }
     };
 
-    template<class Width>
-    int hit_test(std::u32string_view line, int first, int cell, Width width) {
+    template<class NextCluster>
+    int hit_test(std::u32string_view line, int first, int cell, NextCluster next_cluster) {
         int i = std::clamp(first, 0, static_cast<int>(line.size()));
         while (i < static_cast<int>(line.size())) {
-            const int cells = width(line[i]);
-            if (cell < cells) break;
-            cell -= cells;
-            ++i;
+            const auto [length, width] = next_cluster(line.substr(i));
+            if (cell < width) break;
+            cell -= width;
+            i += static_cast<int>(length);
         }
         return i;
     }

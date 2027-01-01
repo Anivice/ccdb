@@ -697,8 +697,10 @@ void ccdb::ccdb::get_conn_input_watcher(const get_conn_input_watcher_context_t &
         const int size = static_cast<int>(line.size());
         search_editor::Range range(*cursor_position, search_view->anchor, size);
         if (range.empty()) {
-            if (deletion < 0 && range.start > 0) --range.start;
-            if (deletion > 0 && range.end < size) ++range.end;
+            if (deletion < 0 && range.start > 0)
+                range.start = static_cast<int>(UnicodeDisplayWidth::previous_boundary(line, range.start));
+            if (deletion > 0 && range.end < size)
+                range.end += static_cast<int>(UnicodeDisplayWidth::next_cluster(std::u32string_view(line).substr(range.end)).length);
         }
         if (range.empty() && text.empty()) return;
         const auto next = range.replace(line, text);
@@ -733,7 +735,7 @@ void ccdb::ccdb::get_conn_input_watcher(const get_conn_input_watcher_context_t &
         } else if (event.button == 0 || (event.button == 32 && dragging)) {
             const auto line = search_content_buffer->get();
             const int pos = search_editor::hit_test(line, search_view->first, static_cast<int>(event.x - 1),
-                [](char32_t ch) { return UnicodeDisplayWidth::get_width(ch); });
+                [](std::u32string_view text) { return UnicodeDisplayWidth::next_cluster(text); });
             clipboard.cancel();
             if (event.button == 0) {
                 dragging = true;
@@ -942,7 +944,9 @@ void ccdb::ccdb::get_conn_input_watcher(const get_conn_input_watcher_context_t &
                         clipboard.request_paste();
                         break;
                     case SearchHead::Left:
-                        if (cursor_position && *cursor_position > 0) *cursor_position -= 1;
+                        if (cursor_position && *cursor_position > 0)
+                            *cursor_position = static_cast<int>(UnicodeDisplayWidth::previous_boundary(
+                                search_content_buffer->get(), cursor_position->load()));
                         break;
                     case SearchHead::Exit:
                         set_editing(false);
@@ -950,10 +954,12 @@ void ccdb::ccdb::get_conn_input_watcher(const get_conn_input_watcher_context_t &
                         if (cursor_position) *cursor_position = -1;
                         continue;
                     case SearchHead::Right:
-                        if (cursor_position &&
-                            static_cast<std::size_t>(cursor_position->load()) <
-                                search_content_buffer->get().length()) {
-                            *cursor_position += 1;
+                        if (cursor_position) {
+                            const auto line = search_content_buffer->get();
+                            const auto pos = static_cast<std::size_t>(cursor_position->load());
+                            if (pos < line.size())
+                                *cursor_position += static_cast<int>(UnicodeDisplayWidth::next_cluster(
+                                    std::u32string_view(line).substr(pos)).length);
                         }
                         break;
                     case SearchHead::Start:

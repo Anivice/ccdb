@@ -22,6 +22,7 @@
 
 #include "platform.h"
 #include <string>
+#include <string_view>
 #include <vector>
 #include "string_replace.h"
 #include "utf8.h"
@@ -44,41 +45,38 @@ namespace ccdb::utils
     std::u32string utf8_to_u32(const std::string& s);
 
     /// Character display width
+    extern bool NO_0xFE0F_EXPAND_EMOJI;
+
     class UnicodeDisplayWidth {
     private:
-        /// Get display width of string (UTF8)
-        /// @param utf8_str UTF8 string
-        /// @return Space width on screen
-        static int get_width_utf8(const std::string& utf8_str);
-
-        /// Get display width of string (UTF32)
-        /// @param utf32_str UTF8 string
-        /// @return Space width on screen
-        static int get_width_utf32(const std::u32string& utf32_str);
-
-        /// Get display width of string (UTF8)
-        /// @param c character
-        /// @return Space width on screen
         static int get_char_width(char32_t c);
 
     public:
-        /// Get display width of string (UTF8)
-        /// @param str UTF8 string
-        /// @return Space width on screen
+        // Length is in input units (UTF-8 bytes or UTF-32 code points).
+        struct Cluster {
+            std::size_t length;
+            int width;
+        };
+        static Cluster next_cluster(std::string_view text);
+        static Cluster next_cluster(std::u32string_view text);
+        static int measure(std::string_view text);
+        static int measure(std::u32string_view text);
+        static std::size_t previous_boundary(std::u32string_view text, std::size_t position);
+
         template < typename charType > requires (std::is_same_v<charType, char> || std::is_same_v<charType, char32_t>)
         static int get_width(const std::basic_string<charType> & str)
         {
             thread_local tsl::hopscotch_map < std::basic_string<charType>, int > cache_;
+            thread_local bool no_expand = NO_0xFE0F_EXPAND_EMOJI;
+            if (no_expand != NO_0xFE0F_EXPAND_EMOJI) {
+                cache_.clear();
+                no_expand = NO_0xFE0F_EXPAND_EMOJI;
+            }
             if (const auto it = cache_.find(str); it != cache_.end()) {
                 return it->second;
             }
 
-            int result;
-            if constexpr (std::is_same_v<charType, char>) {
-                result = get_width_utf8(str);
-            } else {
-                result = get_width_utf32(str);
-            }
+            const int result = measure(str);
             if (cache_.size() > 16 * 1024) cache_.clear();
             cache_.emplace(str, result);
             return result;
@@ -88,12 +86,7 @@ namespace ccdb::utils
             return get_char_width(c);
         }
 
-    private:
-        static int fallback_char_width(char32_t c);
-        static bool is_fullwidth(char32_t c);
     };
-
-    extern bool NO_0xFE0F_EXPAND_EMOJI;
 
     /// Auto translator
     /// @param text Provided text

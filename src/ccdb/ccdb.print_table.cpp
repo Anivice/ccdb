@@ -126,11 +126,14 @@ static int scan_display_widths(
     widths.clear();
     widths.reserve(str.size());
     int total = 0;
-    for (const auto c : str)
-    {
-        const auto len = UnicodeDisplayWidth::get_width(c);
-        widths.emplace_back(len);
-        total += len;
+    // Preserve code-point offsets for the editor and charge each cluster once.
+    std::u32string_view remaining = str;
+    while (!remaining.empty()) {
+        const auto cluster = UnicodeDisplayWidth::next_cluster(remaining);
+        widths.push_back(cluster.width);
+        if (cluster.length > 1) widths.insert(widths.end(), cluster.length - 1, 0);
+        total += cluster.width;
+        remaining.remove_prefix(cluster.length);
     }
     return total;
 }
@@ -153,6 +156,7 @@ static int trim_left_to_width(
         total_len -= width_list[offset++];
     }
 
+    while (offset < str.size() && width_list[offset] == 0) ++offset;
     str = str.substr(offset);
     return total_len;
 }
@@ -201,6 +205,7 @@ namespace {
             std::u32string leading_padding;
             if (removed_width < left_clip_width) {
                 ++erase_count;
+                while (erase_count < line.size() && !line_widths[erase_count]) ++erase_count;
                 leading_padding = utf8_to_u32(
                     std::string(removed_width + character_width - left_clip_width, ' '));
             }
@@ -281,6 +286,7 @@ std::u32string ccdb::table_detail::table_frame_formatter_t::format_search_line(c
         int column = 0;
         for (int i = first; i < position; ++i) column += scan.widths[i];
         while (first < position && column + caret > width) column -= scan.widths[first++];
+        while (first < position && !scan.widths[first]) ++first;
         if (view) {
             view->first = first;
             view->column = column + 1;
@@ -291,15 +297,19 @@ std::u32string ccdb::table_detail::table_frame_formatter_t::format_search_line(c
         const auto normal = reset + utf8_to_u32(search_style_);
         auto result = utf8_to_u32(search_style_);
         int rendered = 0;
-        for (int i = first; i <= size; ++i) {
+        for (int i = first; i <= size;) {
             if (i == size && position != size) break;
             const int cells = i == size ? 1 : scan.widths[i];
             if (rendered + cells > width) break;
             if (i == selection.start && !selection.empty()) result += U"\033[7m";
             if (i == position && selection.empty()) result += utf8_to_u32(cursor_style_);
-            result += i == size ? cursor_ : content[i];
-            if ((i == position && selection.empty()) || (i + 1 == selection.end && !selection.empty()))
+            int end = i + 1;
+            while (end < size && !scan.widths[end]) ++end;
+            if (i == size) result += cursor_;
+            else result.append(content, i, end - i);
+            if ((i == position && selection.empty()) || (end == selection.end && !selection.empty()))
                 result += normal;
+            i = end;
             rendered += cells;
         }
         result += normal;
@@ -372,20 +382,25 @@ namespace {
         });
 
         int spaces = 0;
-        for (std::size_t i = 0; i < message.size(); ++i)
+        std::u32string_view remaining = message;
+        while (!remaining.empty())
         {
-            const auto c = message[i];
-            if (c == U' ') {
+            const auto [length, width] = UnicodeDisplayWidth::next_cluster(remaining);
+            const auto glyph = remaining.substr(0, length);
+            remaining.remove_prefix(length);
+            const auto c = glyph.front();
+            if (glyph == U" ") {
                 ++spaces;
                 continue;
             }
-            const int width = c == U'\n' ? 0 : UnicodeDisplayWidth::get_width(c);
-            // Keep a word together when possible. Longer words continue by display cell.
+            // Keep a word together when possible. Never wrap inside a cluster.
             int required = width;
             if (spaces && lines.back().width && c != U'\n') {
-                for (auto j = i + 1; j < message.size() && required <= columns; ++j) {
-                    if (message[j] == U' ' || message[j] == U'\n') break;
-                    required += UnicodeDisplayWidth::get_width(message[j]);
+                auto word = remaining;
+                while (!word.empty() && required <= columns && word.front() != U' ' && word.front() != U'\n') {
+                    const auto next = UnicodeDisplayWidth::next_cluster(word);
+                    required += next.width;
+                    word.remove_prefix(next.length);
                 }
             }
             if (!lines.back().width && spaces + width > columns) spaces = 0;
@@ -397,8 +412,9 @@ namespace {
                     auto & last = lines.back();
                     const int dots = std::min(3, columns);
                     while (last.width + dots > columns) {
-                        last.width -= UnicodeDisplayWidth::get_width(last.text.back());
-                        last.text.pop_back();
+                        const auto end = UnicodeDisplayWidth::previous_boundary(last.text, last.text.size());
+                        last.width -= UnicodeDisplayWidth::measure(std::u32string_view(last.text).substr(end));
+                        last.text.resize(end);
                     }
                     last.text.append(dots, U'.');
                     last.width += dots;
@@ -410,7 +426,7 @@ namespace {
             lines.back().text.append(spaces, U' ');
             lines.back().width += spaces;
             spaces = 0;
-            lines.back().text += c;
+            lines.back().text += glyph;
             lines.back().width += width;
         }
 
@@ -449,17 +465,15 @@ namespace {
                 line.remove_prefix(end + 1);
                 continue;
             }
-            auto it = line.begin();
-            const auto c = utf8::next(it, line.end());
-            const int width = UnicodeDisplayWidth::get_width(c);
+            const auto [length, width] = UnicodeDisplayWidth::next_cluster(line);
             if (width > 0) {
                 target = position + width <= left ? &prefix : position >= right && position + width <= columns ? &suffix : nullptr;
                 // Blank the exposed half of a wide glyph crossing either edge.
                 if (position < left && position + width > left) prefix += ' ';
                 position += width;
             }
-            if (target) target->append(line.begin(), it);
-            line.remove_prefix(it - line.begin());
+            if (target) target->append(line.substr(0, length));
+            line.remove_prefix(length);
             if (position > columns) break;
         }
         if (position < left) prefix.append(left - position, ' ');
@@ -566,10 +580,7 @@ namespace ccdb::table_detail {
     }
     int display_width(std::string_view text)
     {
-        int width = 0;
-        for (auto it = text.begin(); it != text.end();)
-            width += UnicodeDisplayWidth::get_width(utf8::next(it, text.end()));
-        return width;
+        return UnicodeDisplayWidth::measure(text);
     }
     std::string make_border(std::span<const int> widths, const char * code)
     {
