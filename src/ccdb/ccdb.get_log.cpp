@@ -77,11 +77,9 @@ void ccdb::ccdb::get_log()
         log_refresh_interval = convertToNumber<int>(CCDB_LOG_REFRESH_INTERVAL);
     }
 
-    log_frame_t focused_snapshot;
     OverrideColorType line_color_overrides;
     continuous_table < log_frame_t, ConstItrType, ScopeType >
     (
-        0,
         do_col_hide, {2, 2, 0}, {}, {},
         [&](const session_compliment_data_t * data)->ScopeType
         {
@@ -145,7 +143,7 @@ void ccdb::ccdb::get_log()
 
             return {log_local_incrimination.begin(), log_local_incrimination.end()};
         },
-        [](message_type_t, const log_frame_t &) { return std::span<const std::string>{}; },
+        []() { return std::span<const std::string>{}; },
         [](const log_frame_t & log)->const std::string & { return log.at(3); },
         [&](const ScopeType & logs, const uint64_t offset)->const OverrideColorType &
         {
@@ -219,11 +217,15 @@ void ccdb::ccdb::get_log()
 
             return line_color_overrides;
         },
-        [&pause_log_update](const auto *) { pause_log_update = !pause_log_update; },
-        [](const auto *) {},
-        [](const log_frame_t *log) {
-            search_editor::Clipboard::copy((*log)[2]);
-            return true;
+        {
+            {EVENT_KEY_P_PRESSED, [&pause_log_update](const auto *) -> std::any {
+                pause_log_update = !pause_log_update;
+                return {};
+            }},
+            {EVENT_MOUSE_RIGHT_CLICK, [](const log_frame_t * log) -> std::any {
+                search_editor::Clipboard::copy((*log)[2]);
+                return TableNotification{sprint("Copied to the clipboard")};
+            }},
         },
         [&]->StringScopeType {
             return {log_titles_.begin(), log_titles_.end()};
@@ -235,11 +237,6 @@ void ccdb::ccdb::get_log()
                 log_local_incrimination.begin() + (logs.first - log_local_incrimination.begin()),
                 log_local_incrimination.begin() + (logs.second - log_local_incrimination.begin())
             };
-        },
-        [](session_compliment_data_t *){},
-        [&](const log_frame_t * row) -> const log_frame_t & {
-            if (row) focused_snapshot = *row;
-            return focused_snapshot;
         },
         [](const auto & row, const auto & pattern) { return is_highlight_match(row, pattern); });
 }

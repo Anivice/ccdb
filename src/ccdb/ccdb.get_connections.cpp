@@ -124,7 +124,7 @@ void ccdb::ccdb::get_connections(const std::vector<std::string>& command_vector)
         if (command_vector[2] == "hide") {
             hide_col(command_vector[3], do_col_hide);
         } else {
-            throw std::invalid_argument(sprint("Unknown command `") + command_vector[2] + "`");
+            throw std::invalid_argument(sprint("Unknown command `", command_vector[2], "`"));
         }
     }
 
@@ -394,8 +394,12 @@ void ccdb::ccdb::get_connections(const std::vector<std::string>& command_vector)
         return std::pair {sort_by_final, sort_by_global};
     };
 
+    struct transfer_rates_t {
+        uint64_t upload{}, download{};
+    };
+    transfer_rates_t direct, proxied;
     bool frame_established = false;
-    auto refresh_frame = [this, &connection_frame, &frame_established]() {
+    auto refresh_frame = [this, &connection_frame, &frame_established, &direct, &proxied]() {
         const auto cur_time = std::chrono::system_clock::now();
         for (auto it = connection_frame.begin(); it != connection_frame.end(); ++it)
         {
@@ -424,17 +428,25 @@ void ccdb::ccdb::get_connections(const std::vector<std::string>& command_vector)
                 }
             });
 
+        direct = {};
+        proxied = {};
         // remove closed connections lasting more than 3s
         auto it = connection_frame.begin();
         while (it != connection_frame.end())
         {
             auto& c_ = it->second;
+            if (!c_.connection_is_closed) {
+                const auto & data = c_.connection_data;
+                auto & rates = data.direct_connection ? direct : proxied;
+                rates.upload += data.uploadSpeed;
+                rates.download += data.downloadSpeed;
+            }
             const bool should_delete = c_.connection_is_closed &&
                 std::chrono::duration_cast<std::chrono::seconds>(cur_time - c_.time_of_the_closure).count() > 3;
 
             if (should_delete) {
                 auto new_data = it->second.connection_data;
-                new_data.chainName = "Closed at " + format_time_local(it->second.time_of_the_closure) + " | " + new_data.chainName;
+                new_data.chainName = sprint("Closed at ", format_time_local(it->second.time_of_the_closure), " | ", new_data.chainName);
                 closed_connection_frame.emplace(it->first, connection_frame_t{
                     .connection_data = new_data,
                     .time_of_the_closure = it->second.time_of_the_closure,
@@ -492,16 +504,29 @@ void ccdb::ccdb::get_connections(const std::vector<std::string>& command_vector)
             if (!backend_instance.close_connection(connection.metadata.connectionID))
                 print<is_error>("Cannot delete connection ", connection.host, "\n");
         } catch (const std::exception & e) {
-            print<is_error>("Cannot delete connection ", e.what(), "\n");
+            print<is_error>("Cannot delete connection ", std::string_view(e.what()), "\n");
         }
     };
 
-    connection_frame_t focused_snapshot;
-    std::vector<std::string> normal_banner, event_banner;
+    const auto trimmed_host = [](const connection_frame_t & row) {
+        const auto & host = row.connection_data.host;
+        const auto first = host.find_first_not_of(' ');
+        return first == std::string::npos ? std::string{} : host.substr(first, host.find_last_not_of(' ') - first + 1);
+    };
+    const auto connection_status = [&] {
+        auto line = sprint("Backend memory usage: ", value_to_size(backend_instance.current_memory_in_use_by_mihomo.load(std::memory_order_relaxed)),
+            "   Frontend memory usage: ", value_to_size(cur_mem_size()),
+            "   Sort chain: ", sort_by_local,
+            "    Proxied connection speed: Download ", value_to_speed(proxied.download), ", Upload ", value_to_speed(proxied.upload),
+            "    Direct connection speed: Download ", value_to_speed(direct.download), ", Upload ", value_to_speed(direct.upload));
+#ifndef __WINDOWS_MSVC_BUILD__
+        line += update_subinfo(subinfo_ball, subinfo_worker);
+#endif
+        return std::array{std::move(line)};
+    };
     OverrideColorType row_colors;
     continuous_table <connection_frame_t, std::vector<connection_frame_t>::const_iterator, ScopeType >
     (
-        1,
         do_col_hide,
         // hard coded alignment justification: 0 left, 1: right, 2 center
         {
@@ -516,6 +541,13 @@ void ccdb::ccdb::get_connections(const std::vector<std::string>& command_vector)
             }},
             {"closeOnScreen", [&](ArgsCopyScope page, CommandVectorType, const auto *) -> String {
                 std::for_each(page.first, page.second, close_connection);
+                return {};
+            }},
+            {"closeHighlighted", [&](ArgsCopyScope, CommandVectorType, const auto * data) -> String {
+                for (const auto & row : connections_filtered) {
+                    if (data->highlighted_ids.contains(row.connection_data.metadata.connectionID))
+                        close_connection(row);
+                }
                 return {};
             }},
             {"pause", [&](ArgsCopyScope, CommandVectorType, const auto *) {
@@ -651,75 +683,7 @@ void ccdb::ccdb::get_connections(const std::vector<std::string>& command_vector)
 
             return ScopeType{connections_filtered.begin(), connections_filtered.end()};
         },
-        [this, &sort_by_local, &normal_banner, &event_banner, &connection_frame
-#ifndef __WINDOWS_MSVC_BUILD__
-        , &subinfo_ball, &subinfo_worker
-#endif //__WINDOWS_MSVC_BUILD__
-            ](const message_type_t type, const connection_frame_t & current_focus) -> const std::vector<std::string> &
-        {
-            auto & buffer = type == NORMAL ? normal_banner : event_banner;
-            switch (type)
-            {
-            default:
-            case NORMAL:
-                {
-                    std::stringstream ss;
-                    auto append_msg = [&](const std::string & msg) {
-                        ss << msg;
-                    };
-
-                    uint64_t up_speed{}, down_speed{}, up_speed_direct{}, down_speed_direct {};
-
-                    for (const auto& conn : connection_frame | std::views::values)
-                    {
-                        if (!conn.connection_is_closed)
-                        {
-                            if (conn.connection_data.direct_connection)
-                            {
-                                up_speed_direct += conn.connection_data.uploadSpeed;
-                                down_speed_direct += conn.connection_data.downloadSpeed;
-                            }
-                            else
-                            {
-                                up_speed += conn.connection_data.uploadSpeed;
-                                down_speed += conn.connection_data.downloadSpeed;
-                            }
-                        }
-                    }
-
-                    append_msg(sprint("Backend memory usage: ") + value_to_size(backend_instance.current_memory_in_use_by_mihomo.load(std::memory_order_relaxed)));
-                    append_msg("   ");
-                    append_msg(sprint("Frontend memory usage: ") + value_to_size(cur_mem_size()));
-                    append_msg("   ");
-                    append_msg(sprint("Sort chain: ") + sprint(sort_by_local));
-                    append_msg("   ");
-                    append_msg(sprint(" Proxied connection speed: Download ") + value_to_speed(down_speed)
-                        + sprint(", Upload ") + value_to_speed(up_speed) + "    "
-                        + sprint("Direct connection speed: Download ") + value_to_speed(down_speed_direct)
-                        + sprint(", Upload ") + value_to_speed(up_speed_direct));
-#ifndef __WINDOWS_MSVC_BUILD__
-                    append_msg(update_subinfo(subinfo_ball, subinfo_worker));
-#endif //__WINDOWS_MSVC_BUILD__
-                    buffer = {ss.str()};
-                }
-            break;
-            case FOCUSED_ON_NON_PRESENCE: {
-                std::string host = current_focus.connection_data.host;
-                while (!host.empty() && host.front() == ' ') host.erase(host.begin());
-                while (!host.empty() && host.back() == ' ') host.pop_back();
-                buffer = {sprint("Connection ", host, " not present, deleted")};
-            }
-            break;
-            case KILL:{
-                std::string host = current_focus.connection_data.host;
-                while (!host.empty() && host.front() == ' ') host.erase(host.begin());
-                while (!host.empty() && host.back() == ' ') host.pop_back();
-                buffer = {sprint("Closing ", host, "...")};
-            }
-            break;
-            }
-            return buffer;
-        },
+        connection_status,
         [](const connection_frame_t & conn)->const std::string & { return conn.connection_data.metadata.connectionID; },
         [&row_colors, &color_for_closed_connections, &connection_frame]
             (const ScopeType & on_screen_conns, uint64_t current_skip_lines)->const OverrideColorType &
@@ -739,20 +703,27 @@ void ccdb::ccdb::get_connections(const std::vector<std::string>& command_vector)
             });
             return ret;
         },
-        [this](const connection_frame_t * matched_connection)
         {
-            if (matched_connection)
-            {
-                pager(color_json(matched_connection->connection_data.metadata.raw_json));
-            }
-        },
-        [&close_connection](const connection_frame_t * matched_connection)
-        {
-            if (matched_connection) close_connection(*matched_connection);
-        },
-        [](const connection_frame_t *row)->bool {
-            search_editor::Clipboard::copy(row->connection_data.metadata.raw_json);
-            return true;
+            {EVENT_KEY_P_PRESSED, [this](const connection_frame_t * row) -> std::any {
+                if (row) pager(color_json(row->connection_data.metadata.raw_json));
+                return {};
+            }},
+            {EVENT_KEY_K_PRESSED, [&](const connection_frame_t * row) -> std::any {
+                close_connection(*row);
+                return TableNotification{sprint("Closing ", trimmed_host(*row), "...")};
+            }},
+            {EVENT_FOCUSED_ROW_REMOVED, [&](const connection_frame_t * row) -> std::any {
+                return TableNotification{sprint("Connection ", trimmed_host(*row), " no longer present")};
+            }},
+            {EVENT_MOUSE_RIGHT_CLICK, [](const connection_frame_t * row) -> std::any {
+                search_editor::Clipboard::copy(row->connection_data.metadata.raw_json);
+                return TableNotification{sprint("Copied to the clipboard")};
+            }},
+            {EVENT_FRAME_VISIT, [this, &sort_by_local, &reverse_sort_local](const auto *) -> std::any {
+                sort_by_local = sort_by.get();
+                reverse_sort_local = sort_reverse;
+                return {};
+            }},
         },
         [this, &title_this_session, &sort_by_local, &show_only_closed_connection_view]()->StringScopeType
         {
@@ -795,15 +766,6 @@ void ccdb::ccdb::get_connections(const std::vector<std::string>& command_vector)
         },
         [&table_vals](const ScopeType &) {
             return std::pair{table_vals.cbegin(), table_vals.cend()};
-        },
-        [this, &sort_by_local, &reverse_sort_local](session_compliment_data_t *)
-        {
-            sort_by_local = sort_by.get();
-            reverse_sort_local = sort_reverse;
-        },
-        [&focused_snapshot](const connection_frame_t * row) -> const connection_frame_t & {
-            if (row) focused_snapshot = *row;
-            return focused_snapshot;
         },
         [](const auto & row, const auto & pattern) { return is_highlight_match(row, pattern); }
     );

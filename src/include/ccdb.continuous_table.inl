@@ -2,27 +2,23 @@
 #define CCDB_CONTINUOUS_TABLE_INL
 
 template <typename ContainerType, typename ConstantIteratorType, typename ScopeType,
-          class ContentFn, class BannerFn, class HashFn, class ColorsFn,
-          class TitlesFn, class ValuesFn, class FocusFn, class MatchFn>
+          class ContentFn, class StatusFn, class HashFn, class ColorsFn,
+          class TitlesFn, class ValuesFn, class MatchFn>
 requires (std::is_same_v<ScopeType, std::pair<ConstantIteratorType, ConstantIteratorType>> && Iterator<ConstantIteratorType>)
-void ccdb::continuous_table(const int banner, const std::vector<bool>& do_col_hide,
+void ccdb::continuous_table(const std::vector<bool>& do_col_hide,
         const std::vector<int>& alignment,
         const CommandType<ContainerType, ScopeType> & local_commands,
         const CommandAutoCompleteType & local_completions,
         const ContentFn & ReturnContent,
-        const BannerFn & GenerateBanner,
+        const StatusFn & GetStatusLines,
         const HashFn & HashContent,
         const ColorsFn & GenerateOverrideColorInContent,
-        const std::function<void(const ContainerType*)>& PressKey_P,
-        const std::function<void(const ContainerType*)>& PressKey_K,
-        const std::function<bool(const ContainerType*)>& right_click,
+        const TableEventMap<ContainerType> & events,
         const TitlesFn & GetTitleForCurrentSession,
         const ValuesFn & GetTableValueForCurrentSession,
-        const std::function<void(session_compliment_data_t*)>& FrameVisitEach,
-        const FocusFn & RememberFocus, const MatchFn & MatchSearch)
+        const MatchFn & MatchSearch)
 {
     using namespace ::ccdb::utils;
-    static_assert(std::is_lvalue_reference_v<std::invoke_result_t<FocusFn, const ContainerType *>>);
     static_assert(std::is_lvalue_reference_v<std::invoke_result_t<ColorsFn, const ScopeType &, uint64_t>>);
     static_assert(std::is_lvalue_reference_v<std::invoke_result_t<HashFn, const ContainerType &>> ||
                   std::is_same_v<std::invoke_result_t<HashFn, const ContainerType &>, std::string_view>,
@@ -51,7 +47,17 @@ void ccdb::continuous_table(const int banner, const std::vector<bool>& do_col_hi
     std::atomic < search_move_t > search_focus_move_ = IDLE_STATE;
     std::atomic_bool running = true;
     std::atomic_bool window_size_change = false;
+
     continuous_table_state_t state;
+    const auto dispatch = [&](TableEvent event, const ContainerType * row = nullptr) {
+        const auto it = events.find(event);
+        if (it == events.end()) return;
+        const auto result = it->second(row);
+        if (const auto notice = std::any_cast<TableNotification>(&result))
+            state.show_info(notice->message, notice->level, notice->timeout);
+    };
+
+    auto & highlighted_ids = state.highlighted_ids;
     for (const auto & name : local_commands | std::views::keys) state.local_names.push_back(name);
     print_table_context_t::width_cache_t width_cache;
     session_compliment_data_t compliment_data = {
@@ -61,21 +67,16 @@ void ccdb::continuous_table(const int banner, const std::vector<bool>& do_col_hi
         .max_skip_lines_ = &max_skip_lines_,
         .sort_by_from_watcher = &sort_by_from_watcher_,
         .skip_frame = false,
+        .highlighted_ids = highlighted_ids,
         .width_cache = width_cache,
         .show_info = [&state](std::string_view message, std::string_view level) {
             state.show_info(message, level);
         }
     };
 
-    const auto get_frame = [&] { return continuous_table_state_t::external_banner(banner_command); };
-    int start_line = 5 + banner;
-    if (!banner_command.empty())
-        start_line += get_frame().first;
-
-    auto & focused_id = state.focused_ids;
     auto & active_focused_id = state.active_id;
     auto & search_matches = state.search_matches;
-    const auto & selected_line_color = state.selected_color;
+
     int64_t focused_index = -1;
     thread_group child_workers;
     ccdb_atomic_t < std::u32string > search_content_buffer;
@@ -105,15 +106,10 @@ void ccdb::continuous_table(const int banner, const std::vector<bool>& do_col_hi
     const auto show_info = [&](const std::string_view msg, const std::string_view level, const int timeout = -1) {
         state.show_info(msg, level, timeout);
     };
-    const auto set_active_focus = [&](const std::string_view id) { state.set_active_focus(id); };
-    const auto * focused_container = &RememberFocus(nullptr);
-    const auto show_banner = [&](const message_type_t type) {
-        auto && lines = GenerateBanner(type, *focused_container);
-        auto range = table_detail::range(lines);
-        if (!range.empty()) show_info(table_detail::text(*range.begin()), "INFO");
-    };
+    const auto set_active_focus = [&](const std::string_view id) { active_focused_id = id; };
+    std::optional<ContainerType> focused_snapshot;
 
-    const auto too_small = color::color(0,0,0,5,0,0) + "TOO SMALL" + color::no_color();
+    const auto too_small = color::color(0,0,0,5,0,0) + sprint("TOO SMALL") + color::no_color();
 
     while (running) {
         try
@@ -187,6 +183,9 @@ void ccdb::continuous_table(const int banner, const std::vector<bool>& do_col_hi
                 search_matches.resize(index);
             }
 
+            auto && status_lines = GetStatusLines();
+            const auto [banner_lines, banner_content] = continuous_table_state_t::external_banner(banner_command);
+            const int start_line = 5 + banner_lines + static_cast<int>(std::ranges::distance(table_detail::range(status_lines)));
             const int fr = line_size - start_line - 1 /* print_table do not use the last line */; // space without heads
             const int window_frame_size = std::max(0, std::min(static_cast<int>(contentSize), // list size
                                                                fr - (contentSize > static_cast<std::size_t>(std::max(fr, 0)) ? 1 : 0)
@@ -204,24 +203,14 @@ void ccdb::continuous_table(const int banner, const std::vector<bool>& do_col_hi
                                                 offset, line_size, start_line, window_frame_size);
             };
 
-            // If highlighted rows are not present anymore, delete them.
-            bool active_focus_removed = false;
-            for (auto highlight = focused_id.begin(); highlight != focused_id.end();)
+            std::erase_if(highlighted_ids, [&](const auto & id) {
+                return find_row(content, id) == content.second;
+            });
+            if (!active_focused_id.empty() && find_row(content, active_focused_id) == content.second)
             {
-                if (find_row(content, highlight->first) == content.second)
-                {
-                    active_focus_removed = active_focus_removed || highlight->first == active_focused_id;
-                    highlight = focused_id.erase(highlight);
-                }
-                else
-                {
-                    ++highlight;
-                }
-            }
-
-            if (active_focus_removed)
-            {
-                show_banner(FOCUSED_ON_NON_PRESENCE);
+                if (focused_snapshot && HashContent(*focused_snapshot) == active_focused_id)
+                    dispatch(EVENT_FOCUSED_ROW_REMOVED, &*focused_snapshot);
+                focused_snapshot.reset();
                 active_focused_id.clear();
             }
 
@@ -251,10 +240,6 @@ void ccdb::continuous_table(const int banner, const std::vector<bool>& do_col_hi
 
             if (search_view.paste_unavailable.exchange(false) && show_search)
                 show_info(sprint("No clipboard text received. Use the terminal paste shortcut."), "INFO", 3500);
-            auto && title_line = GenerateBanner(NORMAL, *focused_container);
-            if (std::ranges::distance(table_detail::range(title_line)) != banner)
-                throw std::logic_error("Expectation disappointed.");
-            const auto [banner_lines, banner_content] = get_frame();
 
             const auto move_focus = [&](const int direction)
             {
@@ -293,12 +278,8 @@ void ccdb::continuous_table(const int banner, const std::vector<bool>& do_col_hi
                     if (target != content_on_cur_page.second)
                     {
                         set_active_focus(HashContent(*target));
-                        focused_container = &RememberFocus(&*target);
+                        focused_snapshot = *target;
                         focus_line = mouse_y;
-                    }
-                    else
-                    {
-                        show_banner(FOCUSED_ON_NON_PRESENCE);
                     }
                 }
                 else if (!active_focused_id.empty())
@@ -306,7 +287,7 @@ void ccdb::continuous_table(const int banner, const std::vector<bool>& do_col_hi
                     const auto it = find_row(content_on_cur_page, active_focused_id);
                     if (it != content_on_cur_page.second)
                     {
-                        focused_container = &RememberFocus(&*it);
+                        focused_snapshot = *it;
                         focused_index = std::distance(content_on_cur_page.first, it) + 1;
                         focus_line = static_cast<int>(focused_index) + start_line;
                     }
@@ -314,15 +295,10 @@ void ccdb::continuous_table(const int banner, const std::vector<bool>& do_col_hi
 
                 if (space_pressed && !active_focused_id.empty())
                 {
-                    if (const auto it = focused_id.find(active_focused_id);
-                        it != focused_id.end()) // found
-                    {
-                        if (it->second.find(selected_line_color) != std::string::npos) { // already highlighted
-                            focused_id.erase(it);
-                        } else {
-                            focused_id.insert_or_assign(active_focused_id, selected_line_color);
-                        }
-                    }
+                    if (!highlighted_ids.erase(active_focused_id))
+                        highlighted_ids.insert(active_focused_id);
+                    const auto row = find_row(content, active_focused_id);
+                    if (row != content.second) dispatch(EVENT_KEY_SPACE_PRESSED, &*row);
                     move_focus(1);
                     focus_to_highlight = true;
                 }
@@ -356,11 +332,8 @@ void ccdb::continuous_table(const int banner, const std::vector<bool>& do_col_hi
                 }
             }
 
-            if (kill_connection && focus_line != -1)
-            {
-                show_banner(KILL);
-                PressKey_K(focused_container);
-            }
+            if (kill_connection && focus_line != -1 && focused_snapshot)
+                dispatch(EVENT_KEY_K_PRESSED, &*focused_snapshot);
 
             if (conn_show_detail)
             {
@@ -368,7 +341,7 @@ void ccdb::continuous_table(const int banner, const std::vector<bool>& do_col_hi
                 const ContainerType * matched = it != content.second ? &*it : nullptr;
                 pause_input_watcher = true;
                 frame_data.push({ .pause = true });
-                PressKey_P(matched);
+                dispatch(EVENT_KEY_P_PRESSED, matched);
                 pause_input_watcher = false;
             }
 
@@ -432,10 +405,12 @@ void ccdb::continuous_table(const int banner, const std::vector<bool>& do_col_hi
                 int index = 1;
                 for (auto it = content_on_cur_page.first; it != content_on_cur_page.second; ++it, ++index)
                 {
-                    if (const auto highlight = focused_id.find(HashContent(*it)); highlight != focused_id.end())
-                    {
-                        focus_lines[index + start_line] = highlight->second;
-                    }
+                    const auto & id = HashContent(*it);
+                    const bool selected = highlighted_ids.contains(id);
+                    if (!active_focused_id.empty() && id == active_focused_id)
+                        focus_lines[index + start_line] = selected ? state.selected_focus_color : state.focus_color;
+                    else if (selected)
+                        focus_lines[index + start_line] = state.selected_color;
                 }
             }
 
@@ -468,7 +443,7 @@ void ccdb::continuous_table(const int banner, const std::vector<bool>& do_col_hi
                         .vertical = lock_to_bottom ? "(locked)" : "",
                         .horizontal = lock_to_right ? "(locked)" : "",
                     }
-                }, title_line);
+                }, status_lines);
 
             if (max_leading_spaces_ > 0 && leading_spaces_ == max_leading_spaces_) {
                 if (!lock_to_right) skip_due_to_shrink = true;
@@ -498,7 +473,7 @@ void ccdb::continuous_table(const int banner, const std::vector<bool>& do_col_hi
             const bool local_space_pressed = space_pressed_.load();
             if (lock_to_right) leading_spaces_ = max_leading_spaces_.load();
             if (lock_to_bottom) current_skip_lines_ = max_skip_lines_.load();
-            FrameVisitEach(&compliment_data);
+            dispatch(EVENT_FRAME_VISIT);
 
             const auto viewport_changed = [&] {
                 return leading_spaces != leading_spaces_
@@ -594,19 +569,18 @@ void ccdb::continuous_table(const int banner, const std::vector<bool>& do_col_hi
 
             // Resolve the click before ReturnContent refreshes or reorders the displayed rows.
             const int clicked = right_click_y.exchange(-1);
-            if (const int header_rows = 5 + banner + banner_lines;
-                line_size >= 10 && col_size >= 4 && !skip_due_to_shrink && !window_size_change &&
-                clicked > header_rows && clicked < line_size - 1)
+            if (line_size >= 10 && col_size >= 4 && !skip_due_to_shrink && !window_size_change &&
+                clicked > start_line && clicked < line_size - 1)
             {
                 const int first = std::min(requested_offset, max_skip_lines_.load());
-                if (const auto index = first + clicked - header_rows - 1;
+                if (const auto index = first + clicked - start_line - 1;
                     index >= 0 && index < static_cast<int>(contentSize))
                 {
                     const auto row = std::ranges::next(content.first, index, content.second);
                     if (row != content.second) {
                         set_active_focus(HashContent(*row));
-                        focused_container = &RememberFocus(&*row);
-                        if (right_click && right_click(&*row)) show_info(sprint("Copied to the clipboard"), "INFO");
+                        focused_snapshot = *row;
+                        dispatch(EVENT_MOUSE_RIGHT_CLICK, &*row);
                     }
                 }
             }
@@ -619,7 +593,7 @@ void ccdb::continuous_table(const int banner, const std::vector<bool>& do_col_hi
                 current_skip_lines_ = max_skip_lines_.load();
             }
         } catch (std::exception & e) {
-            print<is_error>(e.what(), "\n");
+            print<is_error>(std::string_view(e.what()), '\n');
             break;
         }
     }

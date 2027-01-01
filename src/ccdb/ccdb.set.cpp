@@ -136,12 +136,12 @@ void ccdb::ccdb::set_sort_by(const std::vector<std::string> &command_vector)
         std::vector<int> sort_by_tmp;
         while (std::getline(iss, num, '/')) {
             const auto num_ = convertToNumber<int>(num);
-            if (num_ < 0 || num_ > 11) throw std::invalid_argument("Invalid sort_by value");
+            if (num_ < 0 || num_ > 11) throw std::invalid_argument(sprint("Invalid sort_by value"));
             sort_by_tmp.emplace_back(num_);
         }
         sort_by.set(sort_by_tmp);
     } catch (std::exception & e) {
-        print<is_error>("Invalid number `", command_vector[2], "`: ", e.what(), "\n");
+        print<is_error>("Invalid number `", command_vector[2], "`: ", std::string_view(e.what()), "\n");
     }
 }
 
@@ -253,7 +253,7 @@ void ccdb::ccdb::apply() const
     }
     catch (std::exception & e)
     {
-        throw std::runtime_error(sprint("Failed to modify config: ", e.what()));
+        throw std::runtime_error(sprint("Failed to modify config: ", std::string_view(e.what())));
     }
 }
 
@@ -317,7 +317,7 @@ static tsl::hopscotch_map<int, bool> affinity(const std::vector<std::string> & c
                     ret.emplace(num_index, enabled);
                 }
             } catch (std::exception & e) {
-                print<is_error>("Ignored: `", cmd[i], ": ", e.what(), "\n");
+                print<is_error>("Ignored: `", cmd[i], ": ", std::string_view(e.what()), "\n");
             }
         }
     }
@@ -371,7 +371,7 @@ void ccdb::ccdb::storage(const std::vector<std::string> & cmd)
             try {
                 print(backend_instance.store(cmd[2], body));
             } catch (std::exception & e) {
-                print<is_error>(e.what(), "\n");
+                print<is_error>(std::string_view(e.what()), "\n");
             }
 
             return;

@@ -75,7 +75,7 @@ namespace
             cache.clear();
             uint64_t expected = 0;
             int status = 0;
-            std::string error = "Incomplete slice";
+            std::string error = ccdb::utils::sprint("Incomplete slice");
             try
             {
                 auto result = client.get(path, headers, [&](const http::response & response)
@@ -84,28 +84,28 @@ namespace
                     status = response.status;
                     const auto encoding = response.header("Content-Encoding");
                     if (!encoding.empty() && encoding != "identity") {
-                        throw std::runtime_error("Unexpected Content-Encoding in download");
+                        throw std::runtime_error(ccdb::utils::sprint("Unexpected Content-Encoding in download"));
                     }
                     if (status == 206)
                     {
                         const auto range = response.header("Content-Range");
                         const auto slash = range.find('/');
-                        if (slash == std::string::npos) throw std::runtime_error("Missing Content-Range total");
+                        if (slash == std::string::npos) throw std::runtime_error(ccdb::utils::sprint("Missing Content-Range total"));
                         const auto response_total = ccdb::utils::convertToNumber<uint64_t>(
                             std::string_view(range).substr(slash + 1));
                         if (response_total <= offset || (total != 0 && response_total != total)
                             || response_total > cache.max_size()) {
-                            throw std::runtime_error("Unexpected download size");
+                            throw std::runtime_error(ccdb::utils::sprint("Unexpected download size"));
                         }
                         const auto response_end = std::min(end, response_total - 1);
                         if (range != "bytes " + std::to_string(offset) + "-"
                             + std::to_string(response_end) + "/" + std::to_string(response_total)) {
-                            throw std::runtime_error("Unexpected Content-Range: " + range);
+                            throw std::runtime_error(ccdb::utils::sprint("Unexpected Content-Range: ", range));
                         }
                         expected = response_end - offset + 1;
                         if (response.fields.contains("Content-Length")
                             && ccdb::utils::convertToNumber<uint64_t>(response.header("Content-Length")) != expected) {
-                            throw std::runtime_error("Unexpected slice Content-Length");
+                            throw std::runtime_error(ccdb::utils::sprint("Unexpected slice Content-Length"));
                         }
                         if (total == 0) overall_size = response_total;
                         return true;
@@ -121,13 +121,13 @@ namespace
                         overall_size = 0;
                         return true;
                     }
-                    throw std::runtime_error("Unexpected download status: " + std::to_string(status));
+                    throw std::runtime_error(ccdb::utils::sprint("Unexpected download status: ", std::to_string(status)));
                 }, [&](const char * data, const std::size_t length)
                 {
                     if (cancelled) return false;
                     if (status == 416) return true;
                     if (status == 206 && length > expected - cache.size()) {
-                        throw std::runtime_error("Slice exceeds its requested range");
+                        throw std::runtime_error(ccdb::utils::sprint("Slice exceeds its requested range"));
                     }
                     cache.append(data, length);
                     progress.fetch_add(length, std::memory_order_relaxed);
@@ -148,12 +148,12 @@ namespace
             cache.clear();
             if (cancelled) break;
             if (attempt + 1 == max_attempts) {
-                throw std::runtime_error("Download failed at byte " + std::to_string(offset) + ": " + error);
+                throw std::runtime_error(ccdb::utils::sprint("Download failed at byte ", std::to_string(offset), ": ", error));
             }
             ccdb::utils::print<ccdb::utils::is_error>("Download failed at byte ", offset,
                 ": ", error, ", retrying...\n");
         }
-        throw std::runtime_error("Download cancelled");
+        throw std::runtime_error(ccdb::utils::sprint("Download cancelled"));
     }
 
     http::response download_batch(
@@ -245,16 +245,16 @@ namespace
             }
         }
         if (worker_error) std::rethrow_exception(worker_error);
-        if (cancelled) throw std::runtime_error("Download cancelled");
+        if (cancelled) throw std::runtime_error(ccdb::utils::sprint("Download cancelled"));
 
         // Every worker is joined; concatenate in byte-offset order and release each cache.
         result.body.reserve(static_cast<std::size_t>(total));
         while (!slices.empty()) {
             auto slice = slices.extract(slices.begin());
-            if (slice.key() != result.body.size()) throw std::runtime_error("Missing download slice");
+            if (slice.key() != result.body.size()) throw std::runtime_error(ccdb::utils::sprint("Missing download slice"));
             result.body.append(slice.mapped());
         }
-        if (result.body.size() != total) throw std::runtime_error("Incomplete download");
+        if (result.body.size() != total) throw std::runtime_error(ccdb::utils::sprint("Incomplete download"));
         result.status = 200;
         result.fields.erase("Content-Range");
         result.fields.erase("Content-Length");
@@ -269,7 +269,7 @@ namespace
     {
         std::string scheme, host, path;
         if (!ccdb::utils::parse_url(url, scheme, host, path)) {
-            throw std::invalid_argument("Invalid URL");
+            throw std::invalid_argument(ccdb::utils::sprint("Invalid URL"));
         }
 
         if (path.empty()) path = "/";
@@ -346,14 +346,14 @@ namespace
         }
         T.join();
         if (timeout > 0) ccdb::utils::set_progress_bar(ccdb::utils::CLEAR_PROGRESS_BAR, 0);
-        if (time_out) throw std::runtime_error("Download timed out");
+        if (time_out) throw std::runtime_error(ccdb::utils::sprint("Download timed out"));
         if (worker_error) std::rethrow_exception(worker_error);
 
         if (result.status == 302)
         {
             const auto redir = result.header("Location");
-            if (redir.empty()) throw std::runtime_error("Redirect has no Location header");
-            if (redirects_remaining == 0) throw std::runtime_error("Too many redirects");
+            if (redir.empty()) throw std::runtime_error(ccdb::utils::sprint("Redirect has no Location header"));
+            if (redirects_remaining == 0) throw std::runtime_error(ccdb::utils::sprint("Too many redirects"));
             ccdb::utils::print("Redirect to ", redir, '\n');
             return get_from_url(redir, headers, timeout, batch_download, redirects_remaining - 1);
         }
@@ -364,7 +364,7 @@ namespace
     std::string get_latest_hash(const std::string & url, const int timeout)
     {
         const auto res = get_from_url(url, {}, timeout);
-        if (res.status != 200) throw std::runtime_error("Unexpected HTTP status: " + std::to_string(res.status));
+        if (res.status != 200) throw std::runtime_error(ccdb::utils::sprint("Unexpected HTTP status: ", std::to_string(res.status)));
         return res.body;
     }
 }
@@ -379,11 +379,11 @@ namespace ccdb
             try {
                 content = get_latest_hash("https://api.github.com/repos/Anivice/ccdb/commits/HEAD", timeout);
             } catch (const std::exception & e) {
-                ccdb::utils::print<utils::is_error>(e.what(), ": ", strerror(errno), " ", ", retrying...\n");
+                ccdb::utils::print<utils::is_error>(std::string_view(e.what()), ": ", strerror(errno), " ", ", retrying...\n");
             }
         }
 
-        if (content.empty()) throw std::runtime_error("Cannot establish hash");
+        if (content.empty()) throw std::runtime_error(ccdb::utils::sprint("Cannot establish hash"));
 
         const auto json = nlohmann::json::parse(content);
         const auto hash = std::string(json["sha"]);
@@ -439,7 +439,7 @@ namespace ccdb
         }
         catch (std::exception& e)
         {
-            utils::print(e.what(), "\n");
+            utils::print(std::string_view(e.what()), "\n");
             throw;
         }
     }

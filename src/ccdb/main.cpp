@@ -220,7 +220,7 @@ namespace
             for (const auto &[path, frames] : modules) resolve_frames(path, frames, lines);
         }
         for (size_t i = 0; i < lines.size(); ++i)
-            std::cout << prefixes[i] << lines[i] << '\n';
+            utils::print(prefixes[i], lines[i], '\n');
     }
 
     std::string testBackend(const std::string & backend, const std::string & token)

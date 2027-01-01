@@ -42,7 +42,7 @@ ccdb::subinfo_t ccdb::pull_clash_subinfo(const std::string &url, int timeout, co
     std::lock_guard<std::mutex> lock(mutex);
     std::string scheme, host, path;
     if (!utils::parse_url(url, scheme, host, path)) {
-        throw std::invalid_argument("Invalid URL");
+        throw std::invalid_argument(utils::sprint("Invalid URL"));
     }
 
     httplib_communication_bridge client(scheme + "://" + host, {
@@ -56,7 +56,7 @@ ccdb::subinfo_t ccdb::pull_clash_subinfo(const std::string &url, int timeout, co
     });
     if (request.wait_for(std::chrono::seconds(timeout)) == std::future_status::timeout) {
         client.stop();
-        throw std::runtime_error("Subscription request timed out");
+        throw std::runtime_error(utils::sprint("Subscription request timed out"));
     }
     const auto response = request.get();
     if (response.status != 200)

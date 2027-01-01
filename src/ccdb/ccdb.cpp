@@ -290,7 +290,7 @@ void ccdb::ccdb::fork_and_execute(const std::vector<std::string> & command_vecto
             }
         } else {
             if (status.fd_stderr.ends_with('\n')) status.fd_stderr.pop_back();
-            throw std::runtime_error(status.fd_stderr.empty() ? "Command failed" : status.fd_stderr);
+            throw std::runtime_error(status.fd_stderr.empty() ? sprint("Command failed") : status.fd_stderr);
         }
     }
 }
@@ -380,7 +380,7 @@ bool ::ccdb::ccdb::commandProcessor(const std::vector<std::string> & command_vec
         }
     } catch (const std::exception &e) {
         if (!interactive) throw;
-        print<is_error>(e.what(), "\n");
+        print<is_error>(std::string_view(e.what()), '\n');
         if (backend_instance.force_quit) return false;
     } catch (...) {
         if (!interactive) throw std::runtime_error(sprint("Unknown exception"));
@@ -668,7 +668,7 @@ void ccdb::ccdb::init()
         {
             const auto & result = ccdb_config->config_signal_hash_map.at(flag_definition);
             if (result != "on" && result != "off") {
-                throw std::invalid_argument("Unknown flag for boolean only key `" + flag_definition + "`.");
+                throw std::invalid_argument(sprint("Unknown flag for boolean only key `", flag_definition, "`."));
             }
 
             val = result == "on";
@@ -684,7 +684,7 @@ void ccdb::ccdb::init()
             const auto & result = ccdb_config->config_signal_hash_map.at(flag_definition);
             const auto num = convertToNumber<int64_t>(result);
             if (!sanity_check(num)) {
-                throw std::invalid_argument("Sanity check failed for key `" + flag_definition + "`.");
+                throw std::invalid_argument(sprint("Sanity check failed for key `", flag_definition, "`."));
             }
 
             val = num;
@@ -698,7 +698,7 @@ void ccdb::ccdb::init()
         {
             const auto & result = ccdb_config->config_signal_hash_map.at(flag_definition);
             if (!sanity_check(result)) {
-                throw std::invalid_argument("Sanity check failed for key `" + flag_definition + "`.");
+                throw std::invalid_argument(sprint("Sanity check failed for key `", flag_definition, "`."));
             }
 
             val = result;
@@ -934,9 +934,9 @@ void ccdb::ccdb::init()
 #ifndef __WINDOWS_MSVC_BUILD__
     commandMatches.emplace_back("get subinfo", [this](const auto &) { get_subinfo(); return true; });
 #endif //__WINDOWS_MSVC_BUILD__
-    commandMatches.emplace_back("get filter_reverse", [this](const auto &) { get_filter_reverse(); return true; });
-    commandMatches.emplace_back("get sort_reverse", [this](const auto &) { get_sort_reverse(); return true; });
-    commandMatches.emplace_back("get sort_by", [this](const auto &) { get_sort_by(); return true; });
+    commandMatches.emplace_back("get filterReverse", [this](const auto &) { get_filter_reverse(); return true; });
+    commandMatches.emplace_back("get sortReverse", [this](const auto &) { get_sort_reverse(); return true; });
+    commandMatches.emplace_back("get sortBy", [this](const auto &) { get_sort_by(); return true; });
     commandMatches.emplace_back("get config", interactive_command([this](const auto &) { get_config(); return true; }, OneShot::snapshot));
     commandMatches.emplace_back(R"(get latencyHistory(?: [\d|\s]+)?)", [this](const auto &command_vector) { get_latencyHistory(command_vector); return true; });
     commandMatches.emplace_back("get logSize", [this](const auto &) { get_log_size(); return true; });
@@ -981,9 +981,9 @@ void ccdb::ccdb::init()
     commandMatches.emplace_back(R"(set chain_parser (on|off))", [this](const auto &command_vector) { set_chain_parser(command_vector); return true; });
     commandMatches.emplace_back(R"(set allowlan (on|off))", [this](const auto &command_vector) { set_allowlan(command_vector); return true; });
     commandMatches.emplace_back(R"(set loglevel (silent|debug|info|warning|error))", [this](const auto &command_vector) { set_log_level(command_vector); return true; });
-    commandMatches.emplace_back(R"(set sort_by (1(?:0|1)?|(\d))(?:(\/(1(?:0|1)?|(\d)))+)?)", [this](const auto &command_vector) { set_sort_by(command_vector); return true; });
-    commandMatches.emplace_back(R"(set sort_reverse (on|off))", [this](const auto &command_vector) { set_sort_reverse(command_vector); return true; });
-    commandMatches.emplace_back(R"(set filter_reverse (on|off))", [this](const auto &command_vector) { set_filter_reverse(command_vector); return true; });
+    commandMatches.emplace_back(R"(set sortBy (1(?:0|1)?|(\d))(?:(\/(1(?:0|1)?|(\d)))+)?)", [this](const auto &command_vector) { set_sort_by(command_vector); return true; });
+    commandMatches.emplace_back(R"(set sortReverse (on|off))", [this](const auto &command_vector) { set_sort_reverse(command_vector); return true; });
+    commandMatches.emplace_back(R"(set filterReverse (on|off))", [this](const auto &command_vector) { set_filter_reverse(command_vector); return true; });
     commandMatches.emplace_back(R"(set filter [\d]+ .*)", [this](const auto &command_vector) { set_filter(command_vector); return true; });
     commandMatches.emplace_back(R"(set port [\d]+)", [this](const auto &command_vector) { set_port(convertToNumber<int>(command_vector[2])); return true; });
     commandMatches.emplace_back(R"(set socksport [\d]+)", [this](const auto &command_vector) { set_socksport(convertToNumber<int>(command_vector[2])); return true; });
@@ -1137,7 +1137,7 @@ ccdb::ccdb::ccdb(const std::string &backend, const std::string &token, std::stri
         }
     }
     catch (std::exception & e) {
-        print<is_error>("Cannot even initialize: ", e.what(), "\n");
+        print<is_error>("Cannot even initialize: ", std::string_view(e.what()), "\n");
         backend_instance.force_quit = true;
         backend_instance.stop_continuous_updates();
     }

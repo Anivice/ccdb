@@ -92,28 +92,6 @@ void ccdb::ccdb::execute_table_command(const String & command, continuous_table_
     notify(std::move(errors).str(), "ERROR");
 }
 
-void ccdb::ccdb::continuous_table_state_t::set_active_focus(std::string_view next_focused_id)
-{
-    if (!active_id.empty() && active_id != next_focused_id)
-    {
-        if (const auto old_focus = focused_ids.find(active_id);
-            old_focus != focused_ids.end())
-        {
-            if (old_focus->second == focus_color) {
-                focused_ids.erase(old_focus);
-            }
-            else if (old_focus->second.find(focus_color) != std::string::npos) {
-                replace_all(old_focus->second, focus_color, "");
-            }
-        }
-    }
-
-    active_id = next_focused_id;
-    auto & color = focused_ids[active_id];
-    if (color.find(focus_color) == std::string::npos)
-        color += focus_color;
-}
-
 void ccdb::ccdb::continuous_table_state_t::complete_command(String command_input,
     const decltype(auto_completion) & generate, const CommandAutoCompleteType & local_completions,
     std::atomic_int & tab_suggestion_requested,
@@ -191,7 +169,7 @@ void ccdb::ccdb::continuous_table_state_t::complete_command(String command_input
         suggestion_text += suggestions[(suggestion + i) % suggestions.size()];
         suggestion_text += ' ';
     }
-    show_info(sprint("(Tab suggestion: ") + suggestion_text + ")", "INFO", suggestion_timeout_ms);
+    show_info(sprint("(Tab suggestion: ", suggestion_text, ")"), "INFO", suggestion_timeout_ms);
     std::rotate(notices.begin(), notices.end() - 1, notices.end());
     suggestion = (suggestion + 1) % static_cast<int>(suggestions.size());
 }
@@ -242,7 +220,11 @@ std::pair<int, std::string> ccdb::ccdb::continuous_table_state_t::external_banne
     {
         try {
             if (const auto json = nlohmann::json::parse(fs_stdout); json.contains("banner_lines")) {
-                return { json["banner_lines"].get<int>(), json["banner"].get<std::string>() };
+                auto text = json["banner"].get<std::string>();
+                // Match print_table: a trailing newline does not add a blank line.
+                const int lines = static_cast<int>(std::ranges::count(text, '\n'))
+                    + (!text.empty() && text.back() != '\n');
+                return {lines, std::move(text)};
             }
         } catch (...) { }
     }

@@ -113,7 +113,7 @@ void backend_communication_bridge::update_from_connections(const std::string& in
             std::vector < std::string > chains = connection["chains"];
             int off = 0;
             const bool direct_connection = !chains.empty() && chains.front() == "DIRECT";
-            if (providerChains.size() != chains.size()) throw std::runtime_error("Backend BUG");
+            if (providerChains.size() != chains.size()) throw std::runtime_error(ccdb::utils::sprint("Backend BUG"));
             std::ranges::for_each(providerChains, [&](const std::string & c) { if (!c.empty()) chains[off] = chains[off] + "(" + c + ")"; ++off; });
             conn.chainName = parseChains(chains);
             if (conn.ruleName.empty()) conn.ruleName = specialProxy.empty() ? "" : "SpecialProxy(" + specialProxy + ")";
@@ -431,7 +431,7 @@ backend_communication_bridge::latency_history backend_communication_bridge::upda
     }
     catch (const std::exception & e)
     {
-        ccdb::utils::print<ccdb::utils::is_error>("Cannot update proxy list: ", e.what(), "\n");
+        ccdb::utils::print<ccdb::utils::is_error>("Cannot update proxy list: ", std::string_view(e.what()), "\n");
     }
     return history;
 }
@@ -534,7 +534,7 @@ std::string backend_communication_bridge::get_current_mode() const
     }
     catch (const std::exception & e)
     {
-        ccdb::utils::print<ccdb::utils::is_error>("Cannot get mode: ", e.what(), "\n");
+        ccdb::utils::print<ccdb::utils::is_error>("Cannot get mode: ", std::string_view(e.what()), "\n");
     }
 
     return result;
@@ -609,13 +609,13 @@ std::string backend_communication_bridge::handshake(const std::string &address, 
 {
     httplib_communication_bridge client(address, {.bearer_token = token, .timeout_seconds = 60});
     const auto greeting = json::parse(client.get("/").expect(200));
-    if (!greeting.contains("hello")) throw std::runtime_error("No backend hello");
+    if (!greeting.contains("hello")) throw std::runtime_error(ccdb::utils::sprint("No backend hello"));
     return greeting.at("hello").get<std::string>();
 }
 
 bool backend_communication_bridge::modify_config(const std::string &body) const
 {
-    if (!json::accept(body)) throw std::invalid_argument("Invalid configuration JSON");
+    if (!json::accept(body)) throw std::invalid_argument(ccdb::utils::sprint("Invalid configuration JSON"));
     return backend().patch_json("/configs", body).status == 204;
 }
 
@@ -756,6 +756,6 @@ uint64_t backend_communication_bridge::memory_sample() const
     });
     if (!pending.empty())
         return nlohmann::json::parse(pending).at("inuse").get<uint64_t>();
-    if (!usage) throw std::runtime_error("No memory sample received");
+    if (!usage) throw std::runtime_error(ccdb::utils::sprint("No memory sample received"));
     return *usage;
 }

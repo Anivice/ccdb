@@ -26,6 +26,10 @@
 #include "process.h"
 #include "signal_watcher.h"
 #include "table.h"
+#include <optional>
+#include <any>
+#include <unordered_map>
+#include <unordered_set>
 #include <array>
 #include <filesystem>
 #include <map>
@@ -107,26 +111,26 @@ namespace ccdb
 
         // get connections table: titles
         const std::array<std::string, 12> get_conn_titles = {
-            utils::get_text("Host"),         // 0
-            utils::get_text("Process"),      // 1
-            utils::get_text("DL"),           // 2
-            utils::get_text("UP"),           // 3
-            utils::get_text("DL Speed"),     // 4
-            utils::get_text("UP Speed"),     // 5
-            utils::get_text("Rules"),        // 6
-            utils::get_text("Time"),         // 7
-            utils::get_text("Source IP"),    // 8
-            utils::get_text("Destination IP"),   // 9
-            utils::get_text("Type"),         // 10
-            utils::get_text("Chains"),       // 11
+            utils::sprint("Host"),         // 0
+            utils::sprint("Process"),      // 1
+            utils::sprint("DL"),           // 2
+            utils::sprint("UP"),           // 3
+            utils::sprint("DL Speed"),     // 4
+            utils::sprint("UP Speed"),     // 5
+            utils::sprint("Rules"),        // 6
+            utils::sprint("Time"),         // 7
+            utils::sprint("Source IP"),    // 8
+            utils::sprint("Destination IP"),   // 9
+            utils::sprint("Type"),         // 10
+            utils::sprint("Chains"),       // 11
         };
 
         const std::array<std::string, 3> log_titles = {
-            utils::get_text("Time"), utils::get_text("Level"), utils::get_text("Log")
+            utils::sprint("Time"), utils::sprint("Level"), utils::sprint("Log")
         };
 
         const std::array<std::string, 3> chat_titles = {
-            utils::get_text("Time"), utils::get_text("User"), utils::get_text("Message")
+            utils::sprint("Time"), utils::sprint("User"), utils::sprint("Message")
         };
 
         bool reverse_filter_list = false; // reverse white list
@@ -238,7 +242,6 @@ namespace ccdb
         [[nodiscard]] std::vector<std::string> get_vendpoints(const std::string & group);
 
 
-        enum message_type_t { NORMAL = 0, FOCUSED_ON_NON_PRESENCE, KILL };
         enum search_move_t : int { IDLE_STATE = -1, SEARCH_MOVE_UP = 1, SEARCH_MOVE_DOWN = 2 };
 
     protected:
@@ -359,6 +362,22 @@ namespace ccdb
         const std::string history_file_loc = utils::getenv("HOME") + "/.cache/ccdb/ccdb_history";
 
         using CommandVectorType = const std::vector<std::string> &;
+        enum TableEvent : int {
+            EVENT_KEY_P_PRESSED,
+            EVENT_KEY_K_PRESSED,
+            EVENT_KEY_SPACE_PRESSED,
+            EVENT_MOUSE_RIGHT_CLICK,
+            EVENT_FRAME_VISIT,
+            EVENT_FOCUSED_ROW_REMOVED,
+        };
+        struct TableNotification {
+            String message;
+            String level = "INFO";
+            int timeout = -1;
+        };
+        template<typename Row>
+        using TableEventMap = std::unordered_map<int, std::function<std::any(const Row *)>>;
+
         struct session_compliment_data_t
         {
             std::atomic_int * leading_spaces_;
@@ -367,6 +386,7 @@ namespace ccdb
             const std::atomic_int * max_skip_lines_;
             std::atomic_int * sort_by_from_watcher;
             bool skip_frame;
+            const std::unordered_set<HashType> & highlighted_ids;
             print_table_context_t::width_cache_t & width_cache;
             std::function<void(std::string_view, std::string_view)> show_info;
         };
@@ -395,7 +415,8 @@ namespace ccdb
             std::vector<String> local_names;
             const String focus_color = "\033[07m";
             const String selected_color = color::color(5,5,0);
-            std::map<HashType, String> focused_ids;
+            const String selected_focus_color = selected_color + focus_color;
+            std::unordered_set<HashType> highlighted_ids;
             HashType active_id;
             SearchMatches search_matches;
             std::vector<std::string_view> focus_lines;
@@ -403,35 +424,29 @@ namespace ccdb
             void clear_completion();
             [[nodiscard]] bool notice_expired() const;
             print_table_context_t::notification_t notification();
-            void set_active_focus(std::string_view);
             void complete_command(String, const decltype(auto_completion) &, const CommandAutoCompleteType &,
                                   std::atomic_int &, std::atomic_int &, ccdb_atomic_t<std::u32string> &);
             static std::pair<int, String> external_banner(const String &);
         };
         void execute_table_command(const String &, continuous_table_state_t &, const LocalCommandHandler &);
         // Range callbacks return references/views into callback-owned storage valid
-        // until rendering completes. RememberFocus owns any snapshot needed after
-        // ReturnContent invalidates its previous range; nullptr requests the initial
-        // snapshot. Normal and event banners must not overwrite each other's storage.
+        // until rendering completes. The table owns the focus snapshot.
         template <typename ContainerType, typename ConstantIteratorType, typename ScopeType,
-                  class ContentFn, class BannerFn, class HashFn, class ColorsFn,
-                  class TitlesFn, class ValuesFn, class FocusFn, class MatchFn>
+                  class ContentFn, class StatusFn, class HashFn, class ColorsFn,
+                  class TitlesFn, class ValuesFn, class MatchFn>
         requires (std::is_same_v<ScopeType, std::pair<ConstantIteratorType, ConstantIteratorType>> && Iterator<ConstantIteratorType>)
-        void continuous_table(int banner, const std::vector < bool > & do_col_hide,
+        void continuous_table(const std::vector < bool > & do_col_hide,
             const std::vector<int> & alignment,
             const CommandType<ContainerType, ScopeType> & local_commands,
             const CommandAutoCompleteType & local_completions,
             const ContentFn & ReturnContent,
-            const BannerFn & GenerateBanner,
+            const StatusFn & GetStatusLines,
             const HashFn & HashContent,
             const ColorsFn & GenerateOverrideColorInContent,
-            const std::function<void(const ContainerType *)> & PressKey_P,
-            const std::function<void(const ContainerType *)> & PressKey_K,
-            const std::function<bool(const ContainerType*)>& right_click, // return true if copy is performed, notification will be sent on true
+            const TableEventMap<ContainerType> & events,
             const TitlesFn & GetTitleForCurrentSession,
             const ValuesFn & GetTableValueForCurrentSession,
-            const std::function<void(session_compliment_data_t *)> & FrameVisitEach,
-            const FocusFn & RememberFocus, const MatchFn & MatchSearch);
+            const MatchFn & MatchSearch);
 
         const bool ENABLE_CLEAR_ON_SHRINK = utils::getenv("ENABLE_CLEAR_ON_SHRINK") == "true";
 

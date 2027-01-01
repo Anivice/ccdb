@@ -301,7 +301,7 @@ void ccdb::ccdb::get_providerRules()
     }
     catch (const std::exception & e)
     {
-        print<is_error>("Failed to get rules: ", e.what(), "\n");
+        print<is_error>("Failed to get rules: ", std::string_view(e.what()), "\n");
     }
 }
 
@@ -317,15 +317,11 @@ namespace
 
         // Do not overwrite an unresolved previous backup.
         if (fs::exists(backup)) {
-            throw std::runtime_error(
-                "Previous backup still exists: " + backup.string()
-            );
+            throw std::runtime_error(sprint("Previous backup still exists: ", backup.string()));
         }
 
         if (fs::exists(staged)) {
-            throw std::runtime_error(
-                "Previous staged update still exists: " + staged.string()
-            );
+            throw std::runtime_error(sprint("Previous staged update still exists: ", staged.string()));
         }
 
         try {
@@ -333,14 +329,14 @@ namespace
             {
                 std::ofstream ofs(staged, std::ios::binary | std::ios::trunc);
                 if (!ofs) {
-                    throw std::runtime_error("Failed to open: " + staged.string());
+                    throw std::runtime_error(sprint("Failed to open: ", staged.string()));
                 }
 
                 ofs.write(vec.data(), static_cast<std::streamsize>(vec.size()));
                 ofs.close();
 
                 if (!ofs) {
-                    throw std::runtime_error("Failed to write: " + staged.string());
+                    throw std::runtime_error(sprint("Failed to write: ", staged.string()));
                 }
             }
 
@@ -413,7 +409,7 @@ void ccdb::ccdb::upgrade(const std::vector<std::string>& command_vector)
         try {
             print(backend_instance.upgrade_geo());
         } catch (std::exception & e) {
-            print(e.what(), "\n");
+            print(std::string_view(e.what()), "\n");
         }
     } else if (command_vector[1] == "core") {
         try {
@@ -422,7 +418,7 @@ void ccdb::ccdb::upgrade(const std::vector<std::string>& command_vector)
             const auto result = backend_instance.upgrade_core(channel);
             if (!result.empty()) print(result, "\n");
         } catch (std::exception & e) {
-            print(e.what(), "\n");
+            print(std::string_view(e.what()), "\n");
         }
     } else if (command_vector[1] == "providerRules") {
         try {
@@ -433,7 +429,7 @@ void ccdb::ccdb::upgrade(const std::vector<std::string>& command_vector)
                 print("done.\n");
             }
         } catch (std::exception & e) {
-            print<is_error>("Failed to upgrade: ", e.what(), "\n");
+            print<is_error>("Failed to upgrade: ", std::string_view(e.what()), "\n");
         }
     }
 #ifdef __WINDOWS_MSVC_BUILD__
@@ -462,7 +458,7 @@ void ccdb::ccdb::upgrade(const std::vector<std::string>& command_vector)
     {
         char buff[512] { };
         if (readlink("/proc/self/exe", buff, 512) == -1) {
-            throw std::runtime_error("Failed to read /proc/self/exe: " + std::string(std::strerror(errno)));
+            throw std::runtime_error(sprint("Failed to read /proc/self/exe: ", std::string(std::strerror(errno))));
         }
 
         const auto destination_location = std::string(buff);
@@ -493,7 +489,7 @@ void ccdb::ccdb::upgrade(const std::vector<std::string>& command_vector)
                     return true;
 #endif //__DEBUG__
                 } catch (std::exception & e) {
-                    print<is_error>(e.what(), "\n");
+                    print<is_error>(std::string_view(e.what()), "\n");
 #ifndef __DEBUG__
                     return false;
 #endif //__DEBUG__
@@ -769,7 +765,7 @@ void ccdb::ccdb::get_subinfo()
                     std::string(std::max(get_col_size() - static_cast<int>(col_ptr), (int)0), '#'),
                     color::no_color(), '\n', utils::flush);
             } catch (const std::exception &e) {
-                throw std::runtime_error(sprint("Failed to pull info: ", e.what()));
+                throw std::runtime_error(sprint("Failed to pull info: ", std::string_view(e.what())));
             }
         }
     };

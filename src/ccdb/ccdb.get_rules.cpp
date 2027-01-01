@@ -70,10 +70,8 @@ void ccdb::ccdb::get_rules()
         using ScopeType = std::pair<const_iterator /* begin */, const_iterator /* end */>;
         using ArgsCopyScope = const ScopeType &;
 
-        frame_t focused_snapshot;
         continuous_table < frame_t, const_iterator, ScopeType >
         (
-            0,
             {}, {2, 2, 2, 2, 2, 2, 2},
             {
                 {"disableAllMissedRules", [&](ArgsCopyScope, CommandVectorType, const auto *) -> String {
@@ -106,20 +104,20 @@ void ccdb::ccdb::get_rules()
 
                 return {table_vals.begin(), table_vals.end()};
             },
-            [](message_type_t, const auto &) { return std::span<const std::string>{}; },
+            []() { return std::span<const std::string>{}; },
             [](const frame_t & rule)->const std::string & { return rule.front(); },
             [&](const ScopeType &, const uint64_t)->const OverrideColorType &
             {
                 return line_color_overrides;
             },
-            [](const auto *) {},
-            [&](const auto * frame)
             {
-                const auto index = convertToNumber<int>(frame->front());
-                backend_instance.set_rule_enabled({{index, enable_disabled_rules.contains(index)}});
-                now = std::chrono::steady_clock::now() - std::chrono::seconds(10);
+                {EVENT_KEY_K_PRESSED, [&](const frame_t * frame) -> std::any {
+                    const auto index = convertToNumber<int>(frame->front());
+                    backend_instance.set_rule_enabled({{index, enable_disabled_rules.contains(index)}});
+                    now = std::chrono::steady_clock::now() - std::chrono::seconds(10);
+                    return {};
+                }},
             },
-            {}, // No right-click action for rules.
             [&]->StringScopeType {
                 return {table_titles.begin(), table_titles.end()};
             },
@@ -127,16 +125,11 @@ void ccdb::ccdb::get_rules()
             {
                 return { table_vals.begin(), table_vals.end() };
             },
-            [](session_compliment_data_t *){},
-            [&](const frame_t * row) -> const frame_t & {
-                if (row) focused_snapshot = *row;
-                return focused_snapshot;
-            },
             [](const auto & row, const auto & pattern) { return is_highlight_match(row, pattern); }
         );
     }
     catch (const std::exception & e)
     {
-        print<is_error>("Failed to get rules: ", e.what(), "\n");
+        print<is_error>("Failed to get rules: ", std::string_view(e.what()), "\n");
     }
 }

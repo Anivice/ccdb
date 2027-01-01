@@ -48,7 +48,7 @@ std::vector<std::uint8_t> base32_decode(std::string_view input)
         if (c >= '2' && c <= '7')
             return static_cast<std::uint8_t>(c - '2' + 26);
 
-        throw std::invalid_argument("invalid Base32 character");
+        throw std::invalid_argument(ccdb::utils::sprint("invalid Base32 character"));
     };
 
     if (input.empty())
@@ -67,11 +67,11 @@ std::vector<std::uint8_t> base32_decode(std::string_view input)
         for (std::size_t i = padding_pos; i < input.size(); ++i)
         {
             if (input[i] != '=')
-                throw std::invalid_argument("invalid Base32 padding");
+                throw std::invalid_argument(ccdb::utils::sprint("invalid Base32 padding"));
         }
 
         if ((input.size() % 8) != 0)
-            throw std::invalid_argument("invalid Base32 length");
+            throw std::invalid_argument(ccdb::utils::sprint("invalid Base32 length"));
 
         const std::size_t remainder = encoded_size % 8;
 
@@ -83,7 +83,7 @@ std::vector<std::uint8_t> base32_decode(std::string_view input)
             (remainder == 7 && padding == 1);
 
         if (!valid_padding)
-            throw std::invalid_argument("invalid Base32 padding");
+            throw std::invalid_argument(ccdb::utils::sprint("invalid Base32 padding"));
     }
     else
     {
@@ -97,7 +97,7 @@ std::vector<std::uint8_t> base32_decode(std::string_view input)
                 break;
 
             default:
-                throw std::invalid_argument("invalid Base32 length");
+                throw std::invalid_argument(ccdb::utils::sprint("invalid Base32 length"));
         }
     }
 
@@ -130,7 +130,7 @@ std::vector<std::uint8_t> base32_decode(std::string_view input)
     }
 
     if (bits != 0 && buffer != 0)
-        throw std::invalid_argument("non-zero Base32 padding bits");
+        throw std::invalid_argument(ccdb::utils::sprint("non-zero Base32 padding bits"));
 
     return output;
 }
@@ -416,11 +416,7 @@ namespace Readline
                     continue;
 
                 default:
-                    std::cerr
-                        << "Unparsed character: `"
-                        << std::dec
-                        << c
-                        << "'\n";
+                    ccdb::utils::print<ccdb::utils::is_error>("Unparsed character: `", c, "'\n");
             }
         }
     }
@@ -452,7 +448,7 @@ namespace Readline
     std::string commandTemplateTree_t::get_help(const std::vector<std::string> &command_string) const
     {
         const auto * node = Readline::find(root, command_string);
-        return ccdb::utils::sprint(node->help_text_);
+        return ccdb::utils::sprint(node->help_text_.c_str());
     }
 
     static std::string generate_padding(uint32_t depth)
@@ -499,7 +495,7 @@ namespace Readline
             if (!help.empty())
             {
                 oss << std::string(max_command_length - ccdb::utils::UnicodeDisplayWidth::get_width(command), ' ');
-                oss << ": " << ccdb::utils::get_text(help);
+                oss << ": " << ccdb::utils::sprint(help.c_str());
             }
             oss << std::endl;
         }
@@ -676,7 +672,7 @@ namespace Readline
             vec.resize(active_arg_index);
             vec.emplace_back(pair.first);
             try {
-                help_msg = ccdb::utils::get_text(command_template_tree.get_help(vec));
+                help_msg = command_template_tree.get_help(vec);
             }
             catch (const std::invalid_argument &)
             {
@@ -721,7 +717,7 @@ namespace Readline
         if (proper_list_size == 0) proper_list_size = 1;
         int index = 0;
         bool endl = false;
-        std::cout << std::endl;
+        ccdb::utils::print('\n', ccdb::utils::flush);
         std::ranges::for_each(candidate_list, [&](const auto & pair)
         {
             const auto & [str, len_] = pair;
@@ -730,19 +726,19 @@ namespace Readline
 
             {
                 len = len_ + (index >= proper_list_size ? 0 : delimiter_size);
-                std::cout << str << (index >= proper_list_size ? "" : utf8::utf32to8(delimiter));
+                ccdb::utils::print(str, index >= proper_list_size ? "" : utf8::utf32to8(delimiter));
             }
 
             if (index >= proper_list_size) {
                 index = 0;
-                std::cout << std::endl;
+                ccdb::utils::print('\n', ccdb::utils::flush);
                 endl = true;
             } else {
-                std::cout << std::string(max_in_candidate_list - len, ' ');
+                ccdb::utils::print(std::string(max_in_candidate_list - len, ' '));
                 endl = false;
             }
         });
-        if (!endl) std::cout << std::endl;
+        if (!endl) ccdb::utils::print('\n', ccdb::utils::flush);
         rl_forced_update_display();
     }
 
@@ -938,7 +934,7 @@ namespace Readline
         if (path.has_parent_path()) std::filesystem::create_directories(path.parent_path());
         std::ofstream file(path, std::ios::binary | std::ios::app);
         if (!file || !file.write(buffer, static_cast<std::streamsize>(buffer_length)))
-            throw std::runtime_error("Cannot save command history");
+            throw std::runtime_error(ccdb::utils::sprint("Cannot save command history"));
 }
 #endif //__WINDOWS_MSVC_BUILD__
 
@@ -981,7 +977,7 @@ namespace Readline
                 g_running = 0;
             }
         } catch (const std::exception & e) {
-            std::cerr << e.what() << std::endl;
+            ccdb::utils::print<ccdb::utils::is_error>(std::string_view(e.what()), '\n', ccdb::utils::flush);
         }
     }
 } // Readline

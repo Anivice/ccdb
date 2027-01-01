@@ -20,6 +20,7 @@
 
 #include "httplib_communication_bridge.h"
 #include "httplib.h"
+#include "print.h"
 #include "utils/network.h"
 #include "utils/process.h"
 #include <algorithm>
@@ -49,7 +50,7 @@ bridge::httplib_communication_bridge(const std::string &origin, const options &s
         impl_->client.set_address_family(AF_UNIX);
     } else {
         if (!ccdb::utils::parse_url(origin, scheme, host, path))
-            throw std::invalid_argument("Invalid URL");
+            throw std::invalid_argument(ccdb::utils::sprint("Invalid URL"));
         impl_ = std::make_unique<implementation>(origin);
     }
 
@@ -141,7 +142,7 @@ std::ostream &operator<<(std::ostream &out, const httplib_communication_bridge::
 bridge::response bridge::get(const std::string &path, std::stop_token token, const headers &fields) const
 {
     std::stop_callback cancel(token, [this] { stop(); });
-    if (token.stop_requested()) throw transport_error("Request cancelled");
+    if (token.stop_requested()) throw transport_error(ccdb::utils::sprint("Request cancelled"));
     return checked(impl_->client.Get(path, httplib::Headers(fields.begin(), fields.end())));
 }
 
@@ -213,7 +214,7 @@ void httplib_communication_bridge::read_stream(const std::string &path, std::sto
     }, receive);
     if (stop.stop_requested()) return;
     if (status != 0 && status != 200)
-        throw std::runtime_error("HTTP " + std::to_string(status) + " reading " + path);
+        throw std::runtime_error(ccdb::utils::sprint("HTTP ", std::to_string(status), " reading ", path));
     // An idle subscription may time out and reconnect.
     if (!result && stop.stop_possible() && result.error() == httplib::Error::Read) return;
     if (!result && result.error() != httplib::Error::Canceled)

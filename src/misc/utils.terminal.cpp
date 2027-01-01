@@ -76,18 +76,18 @@ namespace
         // stdin pipe
         int stdin_pipe[2];
         if (pipe(stdin_pipe) == -1) {
-            throw std::runtime_error("Cannot execute: " + std::string(std::strerror(errno)));
+            throw std::runtime_error(ccdb::utils::sprint("Cannot execute: ", std::string(std::strerror(errno))));
         }
 
         // stdout and stderr pipes
         int stdout_pipe[2], stderr_pipe[2];
         if (pipe(stdout_pipe) == -1 || pipe(stderr_pipe) == -1) {
-            throw std::runtime_error("Cannot create pipes: " + std::string(std::strerror(errno)));
+            throw std::runtime_error(ccdb::utils::sprint("Cannot create pipes: ", std::string(std::strerror(errno))));
         }
 
         const pid_t pid = fork();
         if (pid < 0) {
-            throw std::runtime_error("Cannot execute: " + std::string(std::strerror(errno)));
+            throw std::runtime_error(ccdb::utils::sprint("Cannot execute: ", std::string(std::strerror(errno))));
         }
 
         if (pid == 0) { // child
@@ -188,7 +188,7 @@ namespace
             if (written == -1)
             {
                 if (errno == EINTR) continue;
-                throw std::runtime_error("Cannot execute: " + std::string(std::strerror(errno)));
+                throw std::runtime_error(ccdb::utils::sprint("Cannot execute: ", std::string(std::strerror(errno))));
             }
 
             total_written += written;
@@ -374,7 +374,7 @@ void ccdb::utils::init_terminfo()
                 const std::vector<std::string> argv = { "/proc/self/exe", "-x", "--directory=" + cache };
                 const auto [fd_stdout, fd_stderr, status] = ccdb::utils::tar(argv, decompressed_terminfo_string);
                 if (status != 0) {
-                    throw std::runtime_error("Failed to uncompress terminfo");
+                    throw std::runtime_error(ccdb::utils::sprint("Failed to uncompress terminfo"));
                 }
             }
 

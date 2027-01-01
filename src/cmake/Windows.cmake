@@ -41,7 +41,7 @@ add_executable(ccdb
     ccdb/backend_communication_bridge.cpp ${resource_sources})
 # Git for Windows may check out include/httplib.h as a plain symlink target.
 set_source_files_properties(misc/httplib_communication_bridge.cpp PROPERTIES
-    INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}/ExternalLibraries/cpp-httplib-0.72.0")
+    INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}/ExternalLibraries/cpp-httplib-0.73.0")
 target_include_directories(ccdb PRIVATE include "${CMAKE_CURRENT_BINARY_DIR}")
 target_compile_definitions(ccdb PRIVATE
     __WINDOWS_MSVC_BUILD__=1 NOMINMAX WIN32_LEAN_AND_MEAN

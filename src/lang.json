@@ -60,9 +60,9 @@
     "zh_CN" : "未知命令 `"
   },
   {
-    "en"    : "` or invalid syntax\n",
-    "en_US" : "` or invalid syntax\n",
-    "zh_CN" : "` 或者错误的命令或格式\n"
+    "en"    : "` or invalid syntax",
+    "en_US" : "` or invalid syntax",
+    "zh_CN" : "` 或者错误的命令或格式"
   },
   {
     "en"    : "Testing latency with the url ",
@@ -153,6 +153,26 @@
     "en"    : "Proxy",
     "en_US" : "Proxy",
     "zh_CN" : "节点"
+  },
+  {
+    "en"    : "Copied to the clipboard",
+    "en_US" : "Copied to the clipboard",
+    "zh_CN" : "已复制到剪贴板"
+  },
+  {
+    "en"    : "Closed at ",
+    "en_US" : "Closed at ",
+    "zh_CN" : "关闭时间："
+  },
+  {
+    "en"    : "Connection ",
+    "en_US" : "Connection ",
+    "zh_CN" : "连接 "
+  },
+  {
+    "en"    : " no longer present",
+    "en_US" : " no longer present",
+    "zh_CN" : " 已不在列表中"
   },
   {
     "en"    : "Closing ",
