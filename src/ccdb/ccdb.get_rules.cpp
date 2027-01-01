@@ -55,7 +55,6 @@ void ccdb::ccdb::get_rules()
         };
         OverrideColorType line_color_overrides;
         std::vector<std::vector<std::string>> table_vals;
-        auto now = std::chrono::steady_clock::now() - std::chrono::seconds(10);
 
         // -x/--execute: print one plain snapshot instead of entering the live view.
         if (!interactive)
@@ -70,6 +69,11 @@ void ccdb::ccdb::get_rules()
         using ScopeType = std::pair<const_iterator /* begin */, const_iterator /* end */>;
         using ArgsCopyScope = const ScopeType &;
 
+        using Clock = std::chrono::steady_clock;
+        constexpr auto refresh_interval = std::chrono::seconds(5);
+        auto next_refresh = Clock::now();
+        int last_skip_lines = 0;
+
         continuous_table < frame_t, const_iterator, ScopeType >
         (
             {}, {2, 2, 2, 2, 2, 2, 2},
@@ -78,28 +82,32 @@ void ccdb::ccdb::get_rules()
                     tsl::hopscotch_map<int, bool> enabled;
                     for (const auto & rule : table_vals)
                         if (rule[5] == "0") enabled.emplace(convertToNumber<int>(rule.front()), false);
-                    now = std::chrono::steady_clock::now() - std::chrono::seconds(10);
                     return enabled.empty() ? String{} : backend_instance.set_rule_enabled(enabled);
                 }},
                 {"enableAllRules", [&](ArgsCopyScope, CommandVectorType, const auto *) -> String {
-                    now = std::chrono::steady_clock::now() - std::chrono::seconds(10);
                     return enable_disabled_rules.empty() ? String{} : backend_instance.set_rule_enabled(enable_disabled_rules);
                 }},
                 {"toggleHideAllDisabledRules", [&](ArgsCopyScope, CommandVectorType, const auto *) -> String {
                     hide_disabled_rules = !hide_disabled_rules;
-                    now = std::chrono::steady_clock::now() - std::chrono::seconds(10);
                     return {};
                 }},
             }, {},
-            [&](const session_compliment_data_t *)->ScopeType
+            [&](const session_compliment_data_t * data)->ScopeType
             {
-                if (const auto cur = std::chrono::steady_clock::now();
-                    cur - now > std::chrono::seconds(5))
+                const auto now = Clock::now();
+                const int skip_lines = data->skip_lines_->load();
+                if (skip_lines != last_skip_lines) {
+                    last_skip_lines = skip_lines;
+                    next_refresh = now + refresh_interval;
+                }
+                if (now > next_refresh)
                 {
                     table_vals.clear();
                     line_color_overrides.clear();
                     refresh_rules(table_vals, line_color_overrides);
-                    now = cur;
+                    data->width_cache.snapshot_rows = true;
+                    data->width_cache.measured = false;
+                    next_refresh = Clock::now() + refresh_interval;
                 }
 
                 return {table_vals.begin(), table_vals.end()};
@@ -114,7 +122,6 @@ void ccdb::ccdb::get_rules()
                 {EVENT_KEY_K_PRESSED, [&](const frame_t * frame) -> std::any {
                     const auto index = convertToNumber<int>(frame->front());
                     backend_instance.set_rule_enabled({{index, enable_disabled_rules.contains(index)}});
-                    now = std::chrono::steady_clock::now() - std::chrono::seconds(10);
                     return {};
                 }},
             },
